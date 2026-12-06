@@ -7,11 +7,11 @@
     "packages/*"
   ],
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "lint": "next lint",
-    "typecheck": "tsc --noEmit",
+    "dev": "npm run dev --workspace=@gurusthan/web",
+    "build": "npm run build:shared && npm run build --workspace=@gurusthan/web",
+    "start": "npm run start --workspace=@gurusthan/web",
+    "lint": "npm run lint --workspace=@gurusthan/web",
+    "typecheck": "npm run typecheck:workspaces",
     "typecheck:workspaces": "npm run typecheck --workspaces --if-present",
     "build:shared": "npm run build --workspace=@gurusthan/shared",
     "prisma:validate": "prisma validate --schema=prisma/schema.prisma",
