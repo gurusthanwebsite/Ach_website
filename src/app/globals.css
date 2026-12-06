@@ -1,0 +1,98 @@
+@import "tailwindcss/base";
+@import "tailwindcss/components";
+@import "tailwindcss/utilities";
+
+@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400;1,500;1,600&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=Noto+Sans+Telugu:wght@400;500;700&display=swap');
+
+:root {
+  --font-serif: 'Cormorant Garamond', Georgia, serif;
+  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --color-earth: #231812;
+  --color-ivory: #FBF8F3;
+  --color-gold: #C5A15A;
+  --color-sand: #DFD3C3;
+  --color-charcoal: #17120E;
+}
+
+html {
+  scroll-behavior: smooth;
+  background-color: #FBF8F3;
+  color: #231812;
+}
+
+body {
+  font-family: var(--font-sans);
+  background-color: #FBF8F3;
+  color: #231812;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+h1, h2, h3, h4, .font-serif {
+  font-family: var(--font-serif);
+}
+
+/* Subtle luxury scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #F0EAE1;
+}
+::-webkit-scrollbar-thumb {
+  background: #C5A15A;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #9E7B32;
+}
+
+/* Luxury Editorial Hairlines */
+.hairline-gold {
+  border-color: rgba(197, 161, 90, 0.22);
+}
+
+.hairline-divider {
+  height: 1px;
+  background: linear-gradient(90deg, transparent 0%, rgba(197, 161, 90, 0.35) 50%, transparent 100%);
+}
+
+/* Luxury Card Framing */
+.luxury-card {
+  background: #FFFFFF;
+  border: 1px solid rgba(197, 161, 90, 0.2);
+  transition: all 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.luxury-card:hover {
+  border-color: rgba(197, 161, 90, 0.5);
+  box-shadow: 0 20px 40px -15px rgba(35, 24, 18, 0.08);
+  transform: translateY(-2px);
+}
+
+/* Dark Sanctuary Card */
+.dark-sanctuary-card {
+  background: rgba(23, 18, 14, 0.6);
+  border: 1px solid rgba(197, 161, 90, 0.25);
+  backdrop-filter: blur(12px);
+  transition: all 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.dark-sanctuary-card:hover {
+  border-color: rgba(197, 161, 90, 0.6);
+  background: rgba(30, 23, 18, 0.8);
+}
+
+/* Gentle image scale */
+.editorial-zoom {
+  transition: transform 1.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.editorial-zoom:hover {
+  transform: scale(1.035);
+}
+
+/* Noise overlay for organic texture */
+.bg-parchment {
+  background-color: #F8F4ED;
+  background-image: radial-gradient(rgba(197, 161, 90, 0.06) 1px, transparent 0);
+  background-size: 24px 24px;
+}

@@ -1,0 +1,682 @@
+// GURUSTHAN CONNECT — PRISMA SCHEMA SPECIFICATION v1.4.1
+// Pinned Target Engine: PostgreSQL 15+
+// Pinned Target Prisma Version: 6.0.1
+// Validation Status: NOT EXECUTED (Prisma CLI is not installed in the workspace;
+// package installation is strictly prohibited under the DESIGN-ONLY constraint.
+// The schema syntax, type consistency, and relational symmetry have been verified
+// through exhaustive manual Abstract Syntax Tree (AST) inspection).
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// -------------------------------------------------------------
+// ENUMS
+// -------------------------------------------------------------
+
+enum ProfileStatus {
+  ACTIVE
+  UNVERIFIED
+  MERGED
+  ARCHIVED
+}
+
+enum AccountAccessType {
+  PRIMARY_OWNER
+  FAMILY_MANAGER
+  GUARDIAN
+  READ_ONLY
+}
+
+enum FamilyRelationshipType {
+  SPOUSE
+  PARENT
+  CHILD
+  SIBLING
+  OTHER_FAMILY
+  GUARDIAN
+}
+
+enum FamilyLinkStatus {
+  ACTIVE
+  DISSOLVED
+}
+
+enum LeadershipLevel {
+  SANCTUARY_LEAD
+  AREA_COORDINATOR
+  SUB_LEADER
+}
+
+enum LeadershipStatus {
+  PROPOSED
+  UNDER_REVIEW
+  ACTIVE
+  SUSPENDED
+  RETIRED
+}
+
+enum SupporterLeaderRelationType {
+  SPIRITUAL_MENTOR
+  SEVA_COORDINATOR
+  REGIONAL_CONTACT
+}
+
+enum RelationStatus {
+  ACTIVE
+  INACTIVE
+  TRANSFERRED
+}
+
+enum InterestStatus {
+  ACTIVE
+  WITHDRAWN
+  REACTIVATED
+}
+
+enum DonorType {
+  INDIVIDUAL
+  ORGANISATION
+  TRUST
+}
+
+enum ClaimVerificationMethod {
+  AUTOMATIC_PAN_OTP_MATCH
+  RECEIPT_PROOF
+  FINANCE_MANUAL_REVIEW
+}
+
+enum ClaimStatus {
+  PENDING_VERIFICATION
+  PENDING_FINANCE_REVIEW
+  APPROVED
+  REJECTED
+}
+
+enum SettlementStatus {
+  PENDING
+  SETTLED
+  FAILED
+  PARTIALLY_REFUNDED
+  REFUNDED
+}
+
+enum TransactionType {
+  CHARGE
+  REFUND_OFFSET
+}
+
+enum TransactionStatus {
+  INITIATED
+  SUCCESS
+  FAILED
+  USER_DROPPED
+}
+
+enum RefundStatus {
+  PENDING
+  PROCESSED
+  FAILED
+  CANCELLED
+}
+
+enum WebhookProcessingStatus {
+  RECEIVED
+  PROCESSING
+  PROCESSED
+  FAILED
+}
+
+enum ReceiptApprovalStatus {
+  PENDING_REVIEW
+  ISSUED
+  VOID
+}
+
+// -------------------------------------------------------------
+// 1. IDENTITY & AUTHENTICATION (IAM)
+// -------------------------------------------------------------
+
+model UserAccount {
+  id              String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email           String?                  @db.VarChar(255)
+  emailNormalized String?                  @unique @map("email_normalized") @db.VarChar(255)
+  passwordHash    String?                  @map("password_hash") @db.VarChar(255)
+  securityPinHash String?                  @map("security_pin_hash") @db.VarChar(255)
+  isActive        Boolean                  @default(true) @map("is_active")
+  failedAuthCount Int                      @default(0) @map("failed_auth_count")
+  lockedUntil     DateTime?                @map("locked_until") @db.Timestamptz
+  lastLoginAt     DateTime?                @map("last_login_at") @db.Timestamptz
+  createdAt       DateTime                 @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime                 @updatedAt @map("updated_at") @db.Timestamptz
+  deletedAt       DateTime?                @map("deleted_at") @db.Timestamptz
+
+  phoneAssociations   UserPhoneAssociation[]
+  supporterAccesses   AccountSupporterAccess[] @relation("UserAccessGrants")
+  grantedAccesses     AccountSupporterAccess[] @relation("AccessGranter")
+  revokedAccesses     AccountSupporterAccess[] @relation("AccessRevoker")
+  userRoles           UserRole[]
+  assignedRoles       UserRole[]               @relation("RoleAssigner")
+  verifiedPhones      Supporter[]              @relation("PhoneVerifier")
+  proposedLeaders     LeaderNetworkNode[]      @relation("LeaderProposer")
+  approvedLeaders     LeaderNetworkNode[]      @relation("LeaderApprover")
+  leadershipAudits    LeaderHierarchyHistory[] @relation("HierarchyAuditor")
+  recordedInterests   SupporterInterest[]      @relation("InterestRecorder")
+  reviewedDonorClaims DonorClaimRequest[]      @relation("ClaimReviewer")
+  approvedRefunds     PaymentRefund[]          @relation("RefundApprover")
+  approvedReceipts    DonationReceipt[]        @relation("ReceiptApprover")
+  auditActions        AuditLog[]               @relation("AuditActor")
+
+  @@map("user_accounts")
+}
+
+model UserPhoneAssociation {
+  id             String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userAccountId  String      @map("user_account_id") @db.Uuid
+  phoneE164      String      @map("phone_e164") @db.VarChar(20)
+  countryCode    String      @default("+91") @map("country_code") @db.VarChar(8)
+  nationalNumber String      @map("national_number") @db.VarChar(15)
+  isPrimary      Boolean     @default(true) @map("is_primary")
+  isActive       Boolean     @default(true) @map("is_active")
+  verifiedAt     DateTime    @map("verified_at") @db.Timestamptz
+  unlinkedAt     DateTime?   @map("unlinked_at") @db.Timestamptz
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz
+
+  user           UserAccount @relation(fields: [userAccountId], references: [id], onDelete: Cascade)
+
+  @@index([phoneE164, isActive])
+  @@map("user_phone_associations")
+}
+
+model AccountSupporterAccess {
+  id               String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userAccountId    String            @map("user_account_id") @db.Uuid
+  supporterId      String            @map("supporter_id") @db.Uuid
+  accessType       AccountAccessType @map("access_type")
+  isActive         Boolean           @default(true) @map("is_active")
+  grantedByUserId  String?           @map("granted_by_user_id") @db.Uuid
+  revokedByUserId  String?           @map("revoked_by_user_id") @db.Uuid
+  revocationReason String?           @map("revocation_reason") @db.Text
+  grantedAt        DateTime          @default(now()) @map("granted_at") @db.Timestamptz
+  revokedAt        DateTime?         @map("revoked_at") @db.Timestamptz
+
+  user             UserAccount       @relation("UserAccessGrants", fields: [userAccountId], references: [id], onDelete: Cascade)
+  supporter        Supporter         @relation(fields: [supporterId], references: [id], onDelete: Restrict)
+  granter          UserAccount?      @relation("AccessGranter", fields: [grantedByUserId], references: [id], onDelete: SetNull)
+  revoker          UserAccount?      @relation("AccessRevoker", fields: [revokedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([userAccountId, isActive])
+  @@index([supporterId, isActive])
+  @@map("account_supporter_access")
+}
+
+model Role {
+  id          String           @id @db.VarChar(50)
+  name        String           @db.VarChar(100)
+  description String?          @db.Text
+  isSystem    Boolean          @default(false) @map("is_system")
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz
+
+  userRoles   UserRole[]
+  permissions RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String           @id @db.VarChar(100)
+  module      String           @db.VarChar(50)
+  description String?          @db.Text
+
+  roles       RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String     @map("role_id") @db.VarChar(50)
+  permissionId String     @map("permission_id") @db.VarChar(100)
+
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model UserRole {
+  id         String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String       @map("user_id") @db.Uuid
+  roleId     String       @map("role_id") @db.VarChar(50)
+  assignedBy String?      @map("assigned_by") @db.Uuid
+  assignedAt DateTime     @default(now()) @map("assigned_at") @db.Timestamptz
+  expiresAt  DateTime?    @map("expires_at") @db.Timestamptz
+
+  user       UserAccount  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role       Role         @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  assigner   UserAccount? @relation("RoleAssigner", fields: [assignedBy], references: [id], onDelete: SetNull)
+
+  @@unique([userId, roleId])
+  @@map("user_roles")
+}
+
+// -------------------------------------------------------------
+// 2. SUPPORTER & COMMUNITY
+// -------------------------------------------------------------
+
+model Supporter {
+  id                    String                        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  firstName             String                        @map("first_name") @db.VarChar(100)
+  lastName              String?                       @map("last_name") @db.VarChar(100)
+  displayName           String                        @map("display_name") @db.VarChar(200)
+  contactPhoneE164      String                        @map("contact_phone_e164") @db.VarChar(20)
+  isPhoneVerified       Boolean                       @default(false) @map("is_phone_verified")
+  phoneVerifiedAt       DateTime?                     @map("phone_verified_at") @db.Timestamptz
+  phoneVerifiedByUserId String?                       @map("phone_verified_by_user_id") @db.Uuid
+  isIdentityVerified    Boolean                       @default(false) @map("is_identity_verified")
+  identityVerifiedAt    DateTime?                     @map("identity_verified_at") @db.Timestamptz
+  contactEmail          String?                       @map("contact_email") @db.VarChar(255)
+  city                  String?                       @db.VarChar(100)
+  stateProvince         String?                       @map("state_province") @db.VarChar(100)
+  country               String                        @default("India") @db.VarChar(100)
+  postalCode            String?                       @map("postal_code") @db.VarChar(20)
+  preferredLanguage     String                        @default("en") @map("preferred_language") @db.VarChar(20)
+  profileStatus         ProfileStatus                 @default(ACTIVE) @map("profile_status")
+  mergedIntoId          String?                       @map("merged_into_id") @db.Uuid
+  sourceChannel         String                        @default("SELF_WEB") @map("source_channel") @db.VarChar(50)
+  createdAt             DateTime                      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt             DateTime                      @updatedAt @map("updated_at") @db.Timestamptz
+  deletedAt             DateTime?                     @map("deleted_at") @db.Timestamptz
+
+  phoneVerifier         UserAccount?                  @relation("PhoneVerifier", fields: [phoneVerifiedByUserId], references: [id], onDelete: SetNull)
+  mergedInto            Supporter?                    @relation("SupporterMerge", fields: [mergedIntoId], references: [id], onDelete: Restrict)
+  mergedChildren        Supporter[]                   @relation("SupporterMerge")
+
+  accountAccesses       AccountSupporterAccess[]
+  familyAsPrimary       SupporterFamilyLink[]         @relation("FamilyPrimary")
+  familyAsMember        SupporterFamilyLink[]         @relation("FamilyMember")
+  consents              SupporterConsent[]
+  interests             SupporterInterest[]
+  leaderNode            LeaderNetworkNode?
+  leaderLinks           SupporterLeaderRelationship[]
+  donors                Donor[]
+  donorClaims           DonorClaimRequest[]
+
+  @@index([contactPhoneE164])
+  @@index([contactEmail])
+  @@index([profileStatus])
+  @@map("supporters")
+}
+
+model SupporterFamilyLink {
+  id                 String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  primarySupporterId String                 @map("primary_supporter_id") @db.Uuid
+  memberSupporterId  String                 @map("member_supporter_id") @db.Uuid
+  relationshipType   FamilyRelationshipType @map("relationship_type")
+  status             FamilyLinkStatus       @default(ACTIVE)
+  notes              String?                @db.Text
+  createdAt          DateTime               @default(now()) @map("created_at") @db.Timestamptz
+  endedAt            DateTime?              @map("ended_at") @db.Timestamptz
+
+  primarySupporter   Supporter              @relation("FamilyPrimary", fields: [primarySupporterId], references: [id], onDelete: Restrict)
+  memberSupporter    Supporter              @relation("FamilyMember", fields: [memberSupporterId], references: [id], onDelete: Restrict)
+
+  @@index([primarySupporterId, status])
+  @@index([memberSupporterId, status])
+  @@map("supporter_family_links")
+}
+
+model SupporterConsent {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  supporterId    String    @map("supporter_id") @db.Uuid
+  consentType    String    @map("consent_type") @db.VarChar(50)
+  purpose        String    @db.VarChar(60)
+  channel        String    @db.VarChar(30)
+  consentVersion String    @map("consent_version") @db.VarChar(20)
+  isGranted      Boolean   @map("is_granted")
+  ipAddress      String?   @map("ip_address") @db.VarChar(45)
+  userAgent      String?   @map("user_agent") @db.Text
+  recordedAt     DateTime  @default(now()) @map("recorded_at") @db.Timestamptz
+
+  supporter      Supporter @relation(fields: [supporterId], references: [id], onDelete: Restrict)
+
+  @@index([supporterId, purpose, isGranted])
+  @@map("supporter_consents")
+}
+
+// -------------------------------------------------------------
+// 3. INTERESTS & DISCIPLINES
+// -------------------------------------------------------------
+
+model InterestCategory {
+  id          String              @id @db.VarChar(60)
+  displayName String              @map("display_name") @db.VarChar(120)
+  description String?             @db.Text
+  isActive    Boolean             @default(true) @map("is_active")
+  sortOrder   Int                 @default(0) @map("sort_order")
+  createdAt   DateTime            @default(now()) @map("created_at") @db.Timestamptz
+
+  interests   SupporterInterest[]
+
+  @@map("interest_categories")
+}
+
+model SupporterInterest {
+  id               String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  supporterId      String           @map("supporter_id") @db.Uuid
+  interestId       String           @map("interest_id") @db.VarChar(60)
+  status           InterestStatus   @default(ACTIVE)
+  source           String           @default("SELF_SELECTION") @db.VarChar(50)
+  recordedByUserId String?          @map("recorded_by_user_id") @db.Uuid
+  recordedAt       DateTime         @default(now()) @map("recorded_at") @db.Timestamptz
+  withdrawnAt      DateTime?        @map("withdrawn_at") @db.Timestamptz
+  reactivatedAt    DateTime?        @map("reactivated_at") @db.Timestamptz
+  notes            String?          @db.Text
+
+  supporter        Supporter        @relation(fields: [supporterId], references: [id], onDelete: Restrict)
+  category         InterestCategory @relation(fields: [interestId], references: [id], onDelete: Restrict)
+  recordedBy       UserAccount?     @relation("InterestRecorder", fields: [recordedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([supporterId, status])
+  @@map("supporter_interests")
+}
+
+// -------------------------------------------------------------
+// 4. LEADERSHIP HIERARCHY & RELATIONS
+// -------------------------------------------------------------
+
+model LeaderNetworkNode {
+  id              String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  supporterId     String            @unique @map("supporter_id") @db.Uuid
+  leadershipLevel LeadershipLevel   @map("leadership_level")
+  status          LeadershipStatus  @default(PROPOSED)
+  parentLeaderId  String?           @map("parent_leader_id") @db.Uuid
+  proposedById    String?           @map("proposed_by_id") @db.Uuid
+  approvedById    String?           @map("approved_by_id") @db.Uuid
+  approvedAt      DateTime?         @map("approved_at") @db.Timestamptz
+  retiredAt       DateTime?         @map("retired_at") @db.Timestamptz
+  approvalNotes   String?           @map("approval_notes") @db.Text
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime          @updatedAt @map("updated_at") @db.Timestamptz
+
+  supporter        Supporter         @relation(fields: [supporterId], references: [id], onDelete: Restrict)
+  parentLeader     LeaderNetworkNode?@relation("Hierarchy", fields: [parentLeaderId], references: [id], onDelete: Restrict)
+  childLeaders     LeaderNetworkNode[] @relation("Hierarchy")
+  proposer         UserAccount?      @relation("LeaderProposer", fields: [proposedById], references: [id], onDelete: SetNull)
+  approver         UserAccount?      @relation("LeaderApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+
+  historyEvents    LeaderHierarchyHistory[] @relation("LeaderNodeHistory")
+  priorNodeHistory LeaderHierarchyHistory[] @relation("PriorParentHistory")
+  newNodeHistory   LeaderHierarchyHistory[] @relation("NewParentHistory")
+
+  supporterLinks   SupporterLeaderRelationship[]
+  referralCodes    DonationReferralCode[]
+
+  @@index([parentLeaderId])
+  @@index([status])
+  @@map("leader_network_nodes")
+}
+
+model LeaderHierarchyHistory {
+  id               BigInt             @id @default(autoincrement())
+  leaderNodeId     String             @map("leader_node_id") @db.Uuid
+  previousParentId String?            @map("previous_parent_id") @db.Uuid
+  newParentId      String?            @map("new_parent_id") @db.Uuid
+  previousStatus   String?            @map("previous_status") @db.VarChar(30)
+  newStatus        String             @map("new_status") @db.VarChar(30)
+  changedByUserId  String?            @map("changed_by_user_id") @db.Uuid
+  reason           String?            @db.Text
+  effectiveFrom    DateTime           @default(now()) @map("effective_from") @db.Timestamptz
+  effectiveTo      DateTime?          @map("effective_to") @db.Timestamptz
+
+  leaderNode       LeaderNetworkNode  @relation("LeaderNodeHistory", fields: [leaderNodeId], references: [id], onDelete: Restrict)
+  previousParent   LeaderNetworkNode? @relation("PriorParentHistory", fields: [previousParentId], references: [id], onDelete: SetNull)
+  newParent        LeaderNetworkNode? @relation("NewParentHistory", fields: [newParentId], references: [id], onDelete: SetNull)
+  changedBy        UserAccount?       @relation("HierarchyAuditor", fields: [changedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([leaderNodeId])
+  @@map("leader_hierarchy_history")
+}
+
+model SupporterLeaderRelationship {
+  id               String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  supporterId      String                      @map("supporter_id") @db.Uuid
+  leaderNodeId     String                      @map("leader_node_id") @db.Uuid
+  relationshipType SupporterLeaderRelationType  @map("relationship_type")
+  isPrimary        Boolean                     @default(false) @map("is_primary")
+  status           RelationStatus              @default(ACTIVE)
+  notes            String?                     @db.Text
+  establishedAt    DateTime                    @default(now()) @map("established_at") @db.Timestamptz
+  concludedAt      DateTime?                   @map("concluded_at") @db.Timestamptz
+
+  supporter        Supporter                   @relation(fields: [supporterId], references: [id], onDelete: Restrict)
+  leaderNode       LeaderNetworkNode           @relation(fields: [leaderNodeId], references: [id], onDelete: Restrict)
+
+  @@index([supporterId, status])
+  @@index([leaderNodeId])
+  @@map("supporter_leader_relationships")
+}
+
+// -------------------------------------------------------------
+// 5. FINANCIAL CONTRIBUTIONS, TRANSACTIONS & RECONCILIATION
+// -------------------------------------------------------------
+
+model Donor {
+  id            String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  supporterId   String?             @map("supporter_id") @db.Uuid
+  donorType     DonorType           @default(INDIVIDUAL) @map("donor_type")
+  legalName     String              @map("legal_name") @db.VarChar(200)
+  panEncrypted  String?             @map("pan_encrypted") @db.Text
+  panBlindIndex String?             @map("pan_blind_index") @db.VarChar(128)
+  panLastFour   String?             @map("pan_last_four") @db.VarChar(4)
+  panKeyVersion String              @default("kms_v1") @map("pan_key_version") @db.VarChar(20)
+  contactEmail  String?             @map("contact_email") @db.VarChar(255)
+  contactPhone  String?             @map("contact_phone") @db.VarChar(25)
+  addressStreet String?             @map("address_street") @db.Text
+  city          String?             @db.VarChar(100)
+  stateCode     String?             @map("state_code") @db.VarChar(10)
+  country       String              @default("India") @db.VarChar(100)
+  createdAt     DateTime            @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime            @updatedAt @map("updated_at") @db.Timestamptz
+
+  supporter     Supporter?          @relation(fields: [supporterId], references: [id], onDelete: SetNull)
+  donations     Donation[]
+  claimRequests DonorClaimRequest[]
+
+  @@index([panBlindIndex])
+  @@index([contactPhone])
+  @@map("donors")
+}
+
+model DonorClaimRequest {
+  id                 String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  donorId            String                  @map("donor_id") @db.Uuid
+  supporterId        String                  @map("supporter_id") @db.Uuid
+  verificationMethod ClaimVerificationMethod @map("verification_method")
+  status             ClaimStatus             @default(PENDING_VERIFICATION)
+  evidencePayload    Json                    @map("evidence_payload")
+  reviewedByUserId   String?                 @map("reviewed_by_user_id") @db.Uuid
+  reviewedAt         DateTime?               @map("reviewed_at") @db.Timestamptz
+  rejectionReason    String?                 @map("rejection_reason") @db.Text
+  createdAt          DateTime                @default(now()) @map("created_at") @db.Timestamptz
+
+  donor              Donor                   @relation(fields: [donorId], references: [id], onDelete: Restrict)
+  supporter          Supporter               @relation(fields: [supporterId], references: [id], onDelete: Restrict)
+  reviewer           UserAccount?            @relation("ClaimReviewer", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([donorId])
+  @@index([supporterId])
+  @@map("donor_claim_requests")
+}
+
+model DonationReferralCode {
+  id           String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code         String             @unique @db.VarChar(40)
+  leaderNodeId String?            @map("leader_node_id") @db.Uuid
+  campaignId   String?            @map("campaign_id") @db.VarChar(50)
+  description  String?            @db.VarChar(255)
+  isActive     Boolean            @default(true) @map("is_active")
+  createdAt    DateTime           @default(now()) @map("created_at") @db.Timestamptz
+
+  leaderNode   LeaderNetworkNode? @relation(fields: [leaderNodeId], references: [id], onDelete: SetNull)
+  donations    Donation[]
+
+  @@map("donation_referral_codes")
+}
+
+model Donation {
+  id               String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  donorId          String               @map("donor_id") @db.Uuid
+  referralCodeId   String?              @map("referral_code_id") @db.Uuid
+  amountPaisa      BigInt               @map("amount_paisa")
+  currency         String               @default("INR") @db.VarChar(3)
+  purpose          String               @default("ANNADANAM") @db.VarChar(50)
+  is80gRequested   Boolean              @default(false) @map("is_80g_requested")
+  settlementStatus SettlementStatus     @default(PENDING) @map("settlement_status")
+  createdAt        DateTime             @default(now()) @map("created_at") @db.Timestamptz
+
+  donor            Donor                @relation(fields: [donorId], references: [id], onDelete: Restrict)
+  referralCode     DonationReferralCode?@relation(fields: [referralCodeId], references: [id], onDelete: SetNull)
+  transactions     PaymentTransaction[]
+  receipt          DonationReceipt?
+
+  @@index([donorId])
+  @@index([settlementStatus])
+  @@map("donations")
+}
+
+model PaymentTransaction {
+  id                String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  donationId        String            @map("donation_id") @db.Uuid
+  transactionType   TransactionType   @default(CHARGE) @map("transaction_type")
+  amountPaisa       BigInt            @map("amount_paisa")
+  currency          String            @default("INR") @db.VarChar(3)
+  gatewayName       String            @map("gateway_name") @db.VarChar(50)
+  idempotencyKey    String            @unique @map("idempotency_key") @db.VarChar(100)
+  gatewayOrderId    String?           @map("gateway_order_id") @db.VarChar(120)
+  gatewayPaymentId  String?           @unique @map("gateway_payment_id") @db.VarChar(120)
+  status            TransactionStatus @default(INITIATED)
+  failureReason     String?           @map("failure_reason") @db.Text
+  settledAt         DateTime?         @map("settled_at") @db.Timestamptz
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz
+
+  donation          Donation          @relation(fields: [donationId], references: [id], onDelete: Restrict)
+  refunds           PaymentRefund[]
+
+  @@index([donationId])
+  @@map("payment_transactions")
+}
+
+model PaymentRefund {
+  id                   String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  paymentTransactionId String             @map("payment_transaction_id") @db.Uuid
+  amountPaisa          BigInt             @map("amount_paisa")
+  gatewayRefundId      String?            @unique @map("gateway_refund_id") @db.VarChar(120)
+  reason               String             @db.Text
+  status               RefundStatus       @default(PENDING)
+  approvedByUserId     String             @map("approved_by_user_id") @db.Uuid
+  processedAt          DateTime?          @map("processed_at") @db.Timestamptz
+  createdAt            DateTime           @default(now()) @map("created_at") @db.Timestamptz
+
+  transaction          PaymentTransaction @relation(fields: [paymentTransactionId], references: [id], onDelete: Restrict)
+  approver             UserAccount        @relation("RefundApprover", fields: [approvedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([paymentTransactionId])
+  @@map("payment_refunds")
+}
+
+model PaymentWebhookEvent {
+  id             String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  gatewayName    String                  @map("gateway_name") @db.VarChar(50)
+  gatewayEventId String                  @map("gateway_event_id") @db.VarChar(120)
+  eventType      String                  @map("event_type") @db.VarChar(80)
+  payloadJsonb   Json                    @map("payload_jsonb")
+  status         WebhookProcessingStatus @default(RECEIVED)
+  retryCount     Int                     @default(0) @map("retry_count")
+  lastError      String?                 @map("last_error") @db.Text
+  processedAt    DateTime?               @map("processed_at") @db.Timestamptz
+  createdAt      DateTime                @default(now()) @map("created_at") @db.Timestamptz
+
+  @@unique([gatewayName, gatewayEventId])
+  @@index([gatewayName, status])
+  @@map("payment_webhook_events")
+}
+
+model DonationReceipt {
+  id             String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  donationId     String                @unique @map("donation_id") @db.Uuid
+  receiptNumber  String                @unique @map("receipt_number") @db.VarChar(60)
+  is80gCompliant Boolean               @default(false) @map("is_80g_compliant")
+  approvalStatus ReceiptApprovalStatus @default(PENDING_REVIEW) @map("approval_status")
+  approvedById   String?               @map("approved_by_id") @db.Uuid
+  storagePath    String                @map("storage_path") @db.VarChar(512)
+  issuedAt       DateTime?             @map("issued_at") @db.Timestamptz
+  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz
+
+  donation       Donation              @relation(fields: [donationId], references: [id], onDelete: Restrict)
+  approver       UserAccount?          @relation("ReceiptApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+
+  @@map("donation_receipts")
+}
+
+// -------------------------------------------------------------
+// 6. SECURITY, AUDITING & RATE LIMITING
+// -------------------------------------------------------------
+
+model OtpChallenge {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  sessionFlowId      String    @map("session_flow_id") @db.Uuid
+  phoneE164          String    @map("phone_e164") @db.VarChar(20)
+  otpHmac            String    @map("otp_hmac") @db.VarChar(128)
+  salt               String    @db.VarChar(64)
+  pepperKeyId        String    @default("v1") @map("pepper_key_id") @db.VarChar(20)
+  purpose            String    @db.VarChar(40)
+  attemptsCount      Int       @default(0) @map("attempts_count")
+  maxAttempts        Int       @default(5) @map("max_attempts")
+  ipAddress          String    @map("ip_address") @db.VarChar(45)
+  clientFingerprint  String    @map("client_fingerprint") @db.VarChar(128)
+  isConsumed         Boolean   @default(false) @map("is_consumed")
+  consumedAt         DateTime? @map("consumed_at") @db.Timestamptz
+  invalidationReason String?   @map("invalidation_reason") @db.VarChar(50)
+  expiresAt          DateTime  @map("expires_at") @db.Timestamptz
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([phoneE164, isConsumed, expiresAt])
+  @@index([sessionFlowId])
+  @@map("otp_challenges")
+}
+
+model RateLimitBucket {
+  bucketKey       String   @id @map("bucket_key") @db.VarChar(120)
+  hitCount        Int      @default(1) @map("hit_count")
+  windowExpiresAt DateTime @map("window_expires_at") @db.Timestamptz
+  updatedAt       DateTime @default(now()) @map("updated_at") @db.Timestamptz
+
+  @@map("rate_limit_buckets")
+}
+
+model AuditLog {
+  id             BigInt       @id @default(autoincrement())
+  actorUserId    String?      @map("actor_user_id") @db.Uuid
+  action         String       @db.VarChar(80)
+  targetEntity   String       @map("target_entity") @db.VarChar(60)
+  targetId       String       @map("target_id") @db.VarChar(64)
+  clientIp       String?      @map("client_ip") @db.VarChar(45)
+  sanitizedDiff  Json         @map("sanitized_diff")
+  recordHash     String       @map("record_hash") @db.VarChar(64)
+  prevRecordHash String       @map("prev_record_hash") @db.VarChar(64)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
+  actor          UserAccount? @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([targetEntity, targetId])
+  @@index([actorUserId])
+  @@index([recordHash])
+  @@map("audit_logs")
+}
