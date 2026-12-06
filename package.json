@@ -8,8 +8,12 @@
   ],
   "scripts": {
     "dev": "npm run dev --workspace=@gurusthan/web",
+    "dev:api": "npm run dev --workspace=@gurusthan/api",
     "build": "npm run build:shared && npm run build --workspace=@gurusthan/web",
+    "build:api": "npm run build:shared && npm run build --workspace=@gurusthan/api",
+    "build:all": "npm run build:shared && npm run build --workspace=@gurusthan/api && npm run build --workspace=@gurusthan/web",
     "start": "npm run start --workspace=@gurusthan/web",
+    "start:api": "npm run start --workspace=@gurusthan/api",
     "lint": "npm run lint --workspace=@gurusthan/web",
     "typecheck": "npm run typecheck:workspaces",
     "typecheck:workspaces": "npm run typecheck --workspaces --if-present",

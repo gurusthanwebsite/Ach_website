@@ -1,0 +1,45 @@
+import fs from "fs";
+import path from "path";
+
+function loadEnvFile(filename: string) {
+  const candidates = [
+    path.resolve(process.cwd(), filename),
+    path.resolve(process.cwd(), "..", "..", filename),
+  ];
+  for (const filePath of candidates) {
+    if (!fs.existsSync(filePath)) continue;
+    const lines = fs.readFileSync(filePath, "utf8").split(/\r?\n/);
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("#")) continue;
+      const eqIndex = trimmed.indexOf("=");
+      if (eqIndex <= 0) continue;
+      const key = trimmed.slice(0, eqIndex).trim();
+      let val = trimmed.slice(eqIndex + 1).trim();
+      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+        val = val.slice(1, -1);
+      }
+      if (process.env[key] === undefined) {
+        process.env[key] = val;
+      }
+    }
+    break;
+  }
+}
+
+loadEnvFile(".env");
+loadEnvFile(".env.local");
+
+export const env = {
+  nodeEnv: process.env.NODE_ENV || "development",
+  isProd: process.env.NODE_ENV === "production",
+  port: parseInt(process.env.PORT || "4000", 10),
+  host: process.env.HOST || "0.0.0.0",
+  corsOrigins: (process.env.CORS_ORIGIN || "http://localhost:3000,http://127.0.0.1:3000")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean),
+  allowHttpCookie: process.env.ALLOW_HTTP_COOKIE === "true",
+  cookieDomain: process.env.COOKIE_DOMAIN || undefined,
+  logLevel: process.env.LOG_LEVEL || (process.env.NODE_ENV === "production" ? "info" : "info"),
+};

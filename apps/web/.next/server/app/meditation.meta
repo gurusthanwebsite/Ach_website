@@ -1,0 +1,15 @@
+{
+  "headers": {
+    "x-nextjs-stale-time": "300",
+    "x-nextjs-prerender": "1",
+    "x-next-cache-tags": "_N_T_/layout,_N_T_/meditation/layout,_N_T_/meditation/page,_N_T_/meditation"
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/edb15aaec8eb2981661d7cb6f106cad1806d7edfaf84b12455321a2d4d96cb07/$/meditation",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/meditation/page"
+    },
+    "isFallback": false
+  }
+}

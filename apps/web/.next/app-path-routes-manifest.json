@@ -1,0 +1,23 @@
+{
+  "/_not-found/page": "/_not-found",
+  "/robots.txt/route": "/robots.txt",
+  "/sitemap.xml/route": "/sitemap.xml",
+  "/admin/page": "/admin",
+  "/connect/leader/page": "/connect/leader",
+  "/connect/page": "/connect",
+  "/connect/register/page": "/connect/register",
+  "/connect/admin/page": "/connect/admin",
+  "/connect/profile/page": "/connect/profile",
+  "/contact/page": "/contact",
+  "/donate/page": "/donate",
+  "/gallery/page": "/gallery",
+  "/events/page": "/events",
+  "/events/[slug]/page": "/events/[slug]",
+  "/programs/page": "/programs",
+  "/seva/page": "/seva",
+  "/page": "/",
+  "/meditation/page": "/meditation",
+  "/the-pyramid/page": "/the-pyramid",
+  "/about/page": "/about",
+  "/visit/page": "/visit"
+}

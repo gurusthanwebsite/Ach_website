@@ -1,0 +1,15 @@
+{
+  "headers": {
+    "x-nextjs-stale-time": "300",
+    "x-nextjs-prerender": "1",
+    "x-next-cache-tags": "_N_T_/layout,_N_T_/the-pyramid/layout,_N_T_/the-pyramid/page,_N_T_/the-pyramid"
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/8e9b5780b2e5f9d1b3637dc97fea28b3e19da85b1d039a81816730311829b265/$/the-pyramid",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/the-pyramid/page"
+    },
+    "isFallback": false
+  }
+}
