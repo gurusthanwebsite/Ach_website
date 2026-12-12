@@ -622,8 +622,8 @@ function DonateContent() {
               </div>
 
               <div className="space-y-2.5 text-xs text-[#5A4B41] pt-3 border-t border-[#EAE4D9]">
-                <div className="flex justify-between">
-                  <span className="text-[#8A7969]">Seva Purpose:</span>
+                <div className="flex justify-between gap-4">
+                  <span className="text-[#8A7969] shrink-0">Seva Purpose:</span>
                   <span className="font-medium text-[#231812] text-right">{activePurposeObj.title}</span>
                 </div>
                 <div className="flex justify-between">

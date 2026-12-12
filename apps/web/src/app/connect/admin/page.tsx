@@ -1392,15 +1392,15 @@ export default function StandaloneAdminDashboard() {
                 setActiveTab("donations");
                 setMobileSidebarOpen(false);
               }}
-              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded text-xs font-sans tracking-wider uppercase transition-all ${
+              className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded text-left text-[11px] font-sans tracking-wide uppercase transition-all ${
                 activeTab === "donations"
                   ? "bg-[#F3EDE2] text-[#231812] font-semibold border-l-2 border-[#C5A15A] shadow-xs"
                   : "text-[#5A4B41] hover:bg-[#FAF7F2] hover:text-[#231812]"
               }`}
             >
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
                 <CreditCard className="w-4 h-4 text-[#947228] shrink-0" />
-                <span>Financials & Offerings</span>
+                <span className="whitespace-nowrap">Financials & Offerings</span>
               </div>
               <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#EAE2D5] text-[#5C4518] font-mono font-medium">
                 {donationStats?.totalDonationsCount ?? donations.length}
@@ -1621,7 +1621,7 @@ export default function StandaloneAdminDashboard() {
         </header>
 
         {/* Dynamic Tab Body */}
-        <main className="p-6 sm:p-8 space-y-8 flex-1 max-w-7xl w-full mx-auto">
+        <div className="p-6 sm:p-8 space-y-8 flex-1 max-w-7xl w-full mx-auto">
           {/* ============================================================== */}
           {/* TAB 1: OVERVIEW & KPIS                                         */}
           {/* ============================================================== */}
@@ -2929,7 +2929,7 @@ export default function StandaloneAdminDashboard() {
               </div>
             </div>
           )}
-        </main>
+        </div>
       </div>
 
       {/* ============================================================== */}

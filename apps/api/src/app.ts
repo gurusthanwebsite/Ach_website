@@ -14,6 +14,18 @@ export async function buildApp() {
 
   await registerSecurityPlugins(app);
 
+  app.setErrorHandler((error, request, reply) => {
+    const statusCode = (error as { statusCode?: number }).statusCode || 500;
+    request.log.error({ err: error, url: request.url, method: request.method }, "Unhandled API error");
+    if (statusCode >= 500 && env.isProd) {
+      return reply.code(500).send({ success: false, error: "Internal server error." });
+    }
+    return reply.code(statusCode).send({
+      success: false,
+      error: error instanceof Error ? error.message : "Request failed.",
+    });
+  });
+
   // Health check endpoint (for Railway & local monitoring)
   app.get("/health", async (_request, reply) => {
     try {

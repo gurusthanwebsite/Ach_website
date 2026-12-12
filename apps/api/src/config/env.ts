@@ -30,16 +30,36 @@ function loadEnvFile(filename: string) {
 loadEnvFile(".env");
 loadEnvFile(".env.local");
 
+const isProd = process.env.NODE_ENV === "production";
+const allowHttpCookie = !isProd && process.env.ALLOW_HTTP_COOKIE === "true";
+const isStrictProd = isProd;
+
+if (isProd) {
+  if (!process.env.DATABASE_URL) {
+    throw new Error("[FATAL] DATABASE_URL environment variable is required in production.");
+  }
+  if (!process.env.OTP_PEPPER_V1) {
+    throw new Error("[FATAL] OTP_PEPPER_V1 environment variable is required in production.");
+  }
+  if (!process.env.SESSION_SECRET) {
+    throw new Error("[FATAL] SESSION_SECRET environment variable is required in production.");
+  }
+  if (!process.env.FINANCIAL_ENCRYPTION_KEY) {
+    throw new Error("[FATAL] FINANCIAL_ENCRYPTION_KEY environment variable is required in production.");
+  }
+}
+
 export const env = {
   nodeEnv: process.env.NODE_ENV || "development",
-  isProd: process.env.NODE_ENV === "production",
+  isProd,
+  isStrictProd,
   port: parseInt(process.env.PORT || "4000", 10),
   host: process.env.HOST || "0.0.0.0",
   corsOrigins: (process.env.CORS_ORIGIN || "http://localhost:3000,http://127.0.0.1:3000")
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean),
-  allowHttpCookie: process.env.ALLOW_HTTP_COOKIE === "true",
+  allowHttpCookie,
   cookieDomain: process.env.COOKIE_DOMAIN || undefined,
-  logLevel: process.env.LOG_LEVEL || (process.env.NODE_ENV === "production" ? "info" : "info"),
+  logLevel: process.env.LOG_LEVEL || "info",
 };

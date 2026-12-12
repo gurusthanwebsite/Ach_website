@@ -42,29 +42,29 @@ export function Header() {
             : "bg-spiritual-ivory/95 backdrop-blur-md py-2.5 sm:py-3 shadow-sacred border-b border-spiritual-gold/20 text-spiritual-earth"
         )}
       >
-        <div className="max-w-7xl mx-auto px-6 sm:px-12">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-12">
           <div className="flex items-center justify-between gap-2 sm:gap-4">
             {/* Left: Brand Identity (Monogram & Sacred Typography) */}
             <Link
               href="/"
-              className="flex items-center gap-2.5 sm:gap-3 group focus:outline-none shrink-0"
+              className="flex items-center gap-2 sm:gap-3 group focus:outline-none shrink-0"
             >
               <div
                 className={cn(
-                  "w-9 h-9 sm:w-10 sm:h-10 rounded-sm flex items-center justify-center transition-all duration-500 border shrink-0",
+                  "w-8 h-8 sm:w-10 sm:h-10 rounded-sm flex items-center justify-center transition-all duration-500 border shrink-0",
                   navDark
                     ? "border-spiritual-gold/40 bg-spiritual-charcoal/40 text-spiritual-goldLight group-hover:border-spiritual-gold"
                     : "border-spiritual-gold/50 bg-spiritual-mist text-spiritual-goldDark group-hover:bg-spiritual-gold group-hover:text-spiritual-charcoal"
                 )}
               >
-                <span className="font-serif text-sm sm:text-base font-light tracking-widest text-spiritual-gold">
+                <span className="font-serif text-xs sm:text-base font-light tracking-widest text-spiritual-gold">
                   GA
                 </span>
               </div>
               <div className="flex flex-col">
                 <span
                   className={cn(
-                    "text-sm sm:text-base font-serif tracking-[0.12em] uppercase font-normal leading-none",
+                    "text-xs sm:text-base font-serif tracking-[0.1em] sm:tracking-[0.12em] uppercase font-normal leading-none",
                     navDark ? "text-spiritual-ivory" : "text-spiritual-earth"
                   )}
                 >
@@ -72,7 +72,7 @@ export function Header() {
                 </span>
                 <span
                   className={cn(
-                    "text-[8px] sm:text-[8.5px] tracking-[0.2em] uppercase font-sans mt-1",
+                    "text-[7.5px] sm:text-[8.5px] tracking-[0.16em] sm:tracking-[0.2em] uppercase font-sans mt-1",
                     navDark ? "text-spiritual-sand/75" : "text-spiritual-earth/70"
                   )}
                 >
@@ -140,7 +140,7 @@ export function Header() {
               <Link
                 href="/visit"
                 className={cn(
-                  "inline-flex items-center justify-center gap-1 px-3 sm:px-4 py-1.5 sm:py-2 text-[10px] sm:text-[11px] font-sans tracking-[0.16em] uppercase rounded-sm transition-all duration-300 font-medium whitespace-nowrap",
+                  "hidden sm:inline-flex items-center justify-center gap-1 px-3 sm:px-4 py-1.5 sm:py-2 text-[10px] sm:text-[11px] font-sans tracking-[0.16em] uppercase rounded-sm transition-all duration-300 font-medium whitespace-nowrap",
                   navDark
                     ? "bg-spiritual-gold text-spiritual-charcoal hover:bg-spiritual-goldLight shadow-sm"
                     : "bg-spiritual-earth text-spiritual-ivory hover:bg-spiritual-charcoal shadow-sm border border-spiritual-gold/30"

@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { prisma } from "../../lib/prisma";
 import { getCurrentSession } from "../../lib/session";
 import { sanitizeBigInt } from "../../lib/bigint";
+import { verifyAuditLogChain } from "../../lib/audit";
 import { Prisma } from "@prisma/client";
 
 export async function adminCoreRoutes(app: FastifyInstance) {
@@ -19,8 +20,8 @@ export async function adminCoreRoutes(app: FastifyInstance) {
       });
 
       const roles = user?.userRoles.map((ur) => ur.roleId) || [];
-      if (!roles.includes("ADMIN") && !roles.includes("LEAD")) {
-        return reply.code(403).send({ success: false, error: "Access denied. Requires ADMIN or LEAD role." });
+      if (!roles.includes("ADMIN")) {
+        return reply.code(403).send({ success: false, error: "Access denied. Requires ADMIN role." });
       }
 
       const [totalSupporters, activeSupporters, verifiedPhoneSupporters, identityVerifiedSupporters] = await Promise.all([
@@ -143,8 +144,8 @@ export async function adminCoreRoutes(app: FastifyInstance) {
       });
 
       const roles = user?.userRoles.map((ur) => ur.roleId) || [];
-      if (!roles.includes("ADMIN") && !roles.includes("LEAD")) {
-        return reply.code(403).send({ success: false, error: "Access denied. Requires ADMIN or LEAD role." });
+      if (!roles.includes("ADMIN")) {
+        return reply.code(403).send({ success: false, error: "Access denied. Requires ADMIN role." });
       }
 
       const query = (request.query || {}) as Record<string, string | undefined>;
@@ -242,8 +243,8 @@ export async function adminCoreRoutes(app: FastifyInstance) {
       });
 
       const roles = user?.userRoles.map((ur) => ur.roleId) || [];
-      if (!roles.includes("ADMIN") && !roles.includes("LEAD")) {
-        return reply.code(403).send({ success: false, error: "Access denied. Requires ADMIN or LEAD role." });
+      if (!roles.includes("ADMIN")) {
+        return reply.code(403).send({ success: false, error: "Access denied. Requires ADMIN role." });
       }
 
       const query = (request.query || {}) as Record<string, string | undefined>;
@@ -288,14 +289,23 @@ export async function adminCoreRoutes(app: FastifyInstance) {
         }),
       ]);
 
-      const distinctActions = await prisma.auditLog.findMany({
-        distinct: ["action"],
-        select: { action: true },
-      });
+      const verifyLimitParam = query.verifyLimit ? parseInt(query.verifyLimit, 10) : undefined;
+      const [distinctActions, chainVerification] = await Promise.all([
+        prisma.auditLog.findMany({
+          distinct: ["action"],
+          select: { action: true },
+        }),
+        verifyAuditLogChain(
+          verifyLimitParam && !isNaN(verifyLimitParam) && verifyLimitParam > 0
+            ? { limit: verifyLimitParam }
+            : undefined
+        ),
+      ]);
 
       return reply.send(
         sanitizeBigInt({
           success: true,
+          chainVerification,
           logs: logs.map((log) => ({
             id: log.id.toString(),
             action: log.action,

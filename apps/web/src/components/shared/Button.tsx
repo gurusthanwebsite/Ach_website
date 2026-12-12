@@ -19,7 +19,7 @@ export function Button({
   ...props
 }: ButtonProps) {
   const baseStyles =
-    "inline-flex items-center justify-center font-medium tracking-wider uppercase transition-all duration-300 rounded-sm cursor-pointer disabled:opacity-50 disabled:pointer-events-none";
+    "inline-flex items-center justify-center font-medium tracking-wider uppercase transition-all duration-300 rounded-sm cursor-pointer active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-spiritual-gold/60 focus-visible:ring-offset-2 focus-visible:ring-offset-spiritual-ivory disabled:opacity-50 disabled:pointer-events-none";
 
   const sizeStyles = {
     sm: "text-xs px-4 py-2 tracking-widest",

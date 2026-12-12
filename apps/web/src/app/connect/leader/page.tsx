@@ -469,7 +469,7 @@ export default function LeaderDashboardPage() {
             <div className="w-14 h-14 rounded-full bg-[#FAF7F2] border border-[#EADDC7] flex items-center justify-center mx-auto text-[#947228]">
               <Compass className="w-7 h-7" />
             </div>
-            <h2 className="text-xl font-serif font-bold text-[#231812]">Leader Panel Sign-In</h2>
+            <h1 className="text-xl font-serif font-bold text-[#231812]">Leader Panel Sign-In</h1>
             <p className="text-xs text-[#5A4B41] leading-relaxed">
               Sign in with your appointed Leader mobile number and OTP to view your tree, Supporters, Volunteers, and Seva Tasks.
             </p>
@@ -690,7 +690,7 @@ export default function LeaderDashboardPage() {
       </header>
 
       {/* Main Content */}
-      <main className="p-6 sm:p-8 space-y-8 flex-1 max-w-7xl w-full mx-auto">
+      <div className="p-6 sm:p-8 space-y-8 flex-1 max-w-7xl w-full mx-auto">
         {feedbackMsg && (
           <div
             className={`p-4 rounded-lg text-xs font-medium border flex items-center justify-between ${
@@ -1266,7 +1266,7 @@ export default function LeaderDashboardPage() {
             )}
           </div>
         )}
-      </main>
+      </div>
 
       {/* Assign Supporter to My Tree Modal */}
       {assignModalOpen && (

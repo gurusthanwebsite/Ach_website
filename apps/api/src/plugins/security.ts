@@ -35,7 +35,7 @@ export async function registerSecurityPlugins(app: FastifyInstance) {
     timeWindow: "1 minute",
   });
 
-  // Strict Origin / CSRF protection for state-changing requests
+  // Strict Origin / Referer CSRF protection for state-changing requests
   app.addHook("onRequest", async (request, reply) => {
     if (!STATE_CHANGING_METHODS.has(request.method)) return;
 
@@ -46,6 +46,24 @@ export async function registerSecurityPlugins(app: FastifyInstance) {
         success: false,
         error: "Forbidden: Origin not permitted.",
       });
+    }
+
+    if (!origin && request.headers.referer) {
+      try {
+        const refOrigin = new URL(request.headers.referer).origin;
+        if (!env.corsOrigins.includes(refOrigin)) {
+          request.log.warn({ refOrigin, url: request.url }, "Blocked untrusted Referer on state-changing request");
+          return reply.code(403).send({
+            success: false,
+            error: "Forbidden: Referer origin not permitted.",
+          });
+        }
+      } catch {
+        return reply.code(403).send({
+          success: false,
+          error: "Forbidden: Malformed Referer header.",
+        });
+      }
     }
   });
 }

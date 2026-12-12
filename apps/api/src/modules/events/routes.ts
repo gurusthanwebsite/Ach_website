@@ -129,6 +129,13 @@ export async function eventRoutes(app: FastifyInstance) {
         });
       }
 
+      if (!Object.values(EventCategory).includes(category as EventCategory)) {
+        return reply.code(400).send({ success: false, error: "Invalid event category." });
+      }
+      if (!Object.values(EventStatus).includes(status as EventStatus)) {
+        return reply.code(400).send({ success: false, error: "Invalid event status." });
+      }
+
       const start = new Date(startDate);
       const end = new Date(endDate);
       if (end < start) {

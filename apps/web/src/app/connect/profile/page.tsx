@@ -166,12 +166,20 @@ export default function SupporterProfilePage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-spiritual-ivory flex items-center justify-center">
-        <div className="text-center">
-          <RefreshCw className="w-8 h-8 text-spiritual-gold animate-spin mx-auto mb-3" />
-          <p className="text-xs uppercase tracking-widest font-sans text-spiritual-stone">
-            Loading Devotee Profile...
-          </p>
+      <div className="min-h-screen bg-spiritual-ivory pt-28 pb-20 px-4 sm:px-6 lg:px-8">
+        <div className="max-w-4xl mx-auto space-y-6 animate-sanctuary-in">
+          <div className="flex items-center justify-between border-b border-spiritual-sand/60 pb-5">
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-full sanctuary-skeleton" />
+              <div className="space-y-2">
+                <div className="h-3 w-24 rounded sanctuary-skeleton" />
+                <div className="h-6 w-48 rounded sanctuary-skeleton" />
+              </div>
+            </div>
+            <div className="h-9 w-28 rounded sanctuary-skeleton" />
+          </div>
+          <div className="h-64 rounded-lg sanctuary-skeleton" />
+          <div className="h-44 rounded-lg sanctuary-skeleton" />
         </div>
       </div>
     );
@@ -179,12 +187,13 @@ export default function SupporterProfilePage() {
 
   if (!supporter) return null;
 
-  const isAdminOrLead = userRoles.includes("ADMIN") || userRoles.includes("LEAD");
+  const isAdmin = userRoles.includes("ADMIN");
+  const isLeader = userRoles.includes("LEAD");
 
   return (
-    <div className="min-h-screen bg-spiritual-ivory text-spiritual-earth pt-28 pb-20 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-spiritual-ivory text-spiritual-earth pt-28 pb-20 px-4 sm:px-6 lg:px-8 animate-sanctuary-in">
       <div className="max-w-4xl mx-auto space-y-8">
-        {/* Top Bar with Logout & Admin Badge */}
+        {/* Top Bar with Logout & Role Portals */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-spiritual-sand/60 pb-5">
           <div className="flex items-center gap-3">
             <div className="w-12 h-12 rounded-full bg-spiritual-mist border border-spiritual-gold/40 flex items-center justify-center text-spiritual-gold">
@@ -200,8 +209,17 @@ export default function SupporterProfilePage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            {isAdminOrLead && (
+          <div className="flex flex-wrap items-center gap-3">
+            {isLeader && (
+              <Link
+                href="/connect/leader"
+                className="inline-flex items-center px-4 py-2 text-xs uppercase tracking-wider font-sans font-medium rounded bg-spiritual-mist text-spiritual-goldDark hover:bg-spiritual-gold hover:text-spiritual-charcoal border border-spiritual-gold/50 transition-all shadow-sm"
+              >
+                <Users className="w-3.5 h-3.5 mr-1.5" />
+                Leader Panel
+              </Link>
+            )}
+            {isAdmin && (
               <Link
                 href="/connect/admin"
                 className="inline-flex items-center px-4 py-2 text-xs uppercase tracking-wider font-sans font-medium rounded bg-spiritual-mist text-spiritual-goldDark hover:bg-spiritual-gold hover:text-spiritual-charcoal border border-spiritual-gold/50 transition-all shadow-sm"
@@ -235,23 +253,27 @@ export default function SupporterProfilePage() {
           </div>
         )}
 
-        {/* Admin Quick Banner */}
-        {isAdminOrLead && (
+        {/* Role Quick Banner */}
+        {(isAdmin || isLeader) && (
           <div className="p-5 rounded-md bg-spiritual-earth text-spiritual-ivory border border-spiritual-gold/40 shadow-sacred flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div>
               <span className="text-[10px] uppercase tracking-widest text-spiritual-gold font-sans block mb-1">
-                Authorized Leadership Role: {userRoles.join(", ")}
+                Authorized Role: {userRoles.join(", ")}
               </span>
-              <h3 className="text-lg font-serif">Community Leadership & Supporter Directory</h3>
+              <h3 className="text-lg font-serif">
+                {isAdmin ? "Sanctuary Administration & Directory" : "Leadership Network & Seva Coordination"}
+              </h3>
               <p className="text-xs text-spiritual-sand/80 font-sans mt-0.5">
-                Review sanctuary registrations, seva breakdowns, and devotee records.
+                {isAdmin
+                  ? "Review sanctuary registrations, donations, leaders, and audit records."
+                  : "Manage your assigned supporters, sub-leaders, volunteers, and seva tasks."}
               </p>
             </div>
             <Link
-              href="/connect/admin"
+              href={isAdmin ? "/connect/admin" : "/connect/leader"}
               className="inline-flex items-center px-4 py-2 text-xs uppercase tracking-widest font-sans font-semibold rounded bg-spiritual-gold text-spiritual-charcoal hover:bg-spiritual-goldLight transition shadow-sm shrink-0"
             >
-              Open Admin Dashboard →
+              {isAdmin ? "Open Admin Dashboard →" : "Open Leader Panel →"}
             </Link>
           </div>
         )}

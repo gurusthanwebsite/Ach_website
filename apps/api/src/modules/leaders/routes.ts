@@ -92,6 +92,13 @@ export async function leaderRoutes(app: FastifyInstance) {
         });
       }
 
+      if (leaderNode && leaderNode.status !== "ACTIVE" && !isGlobalAdmin) {
+        return reply.code(403).send({
+          success: false,
+          error: `Leader access restricted. Your leadership status is currently ${leaderNode.status}.`,
+        });
+      }
+
       let scopedLeaderId = leaderNode?.id;
       if (!scopedLeaderId && isGlobalAdmin) {
         const rootLead = await prisma.leaderNetworkNode.findFirst({

@@ -27,8 +27,8 @@ export async function adminLeaderRoutes(app: FastifyInstance) {
         include: { userRoles: true },
       });
       const roles = user?.userRoles.map((r) => r.roleId) || [];
-      if (!roles.includes("ADMIN") && !roles.includes("LEAD")) {
-        return reply.code(403).send({ success: false, error: "Requires ADMIN or LEAD role" });
+      if (!roles.includes("ADMIN")) {
+        return reply.code(403).send({ success: false, error: "Requires ADMIN role" });
       }
 
       const query = (request.query || {}) as Record<string, string | undefined>;
@@ -125,7 +125,7 @@ export async function adminLeaderRoutes(app: FastifyInstance) {
         include: { userRoles: true },
       });
       const roles = user?.userRoles.map((r) => r.roleId) || [];
-      if (!roles.includes("ADMIN") && !roles.includes("LEAD")) {
+      if (!roles.includes("ADMIN")) {
         return reply.code(403).send({ success: false, error: "Only administrators can appoint leaders." });
       }
 
@@ -344,7 +344,7 @@ export async function adminLeaderRoutes(app: FastifyInstance) {
         include: { userRoles: true },
       });
       const roles = user?.userRoles.map((r) => r.roleId) || [];
-      if (!roles.includes("ADMIN") && !roles.includes("LEAD")) {
+      if (!roles.includes("ADMIN")) {
         return reply.code(403).send({ success: false, error: "Requires administrative privileges." });
       }
 
@@ -563,8 +563,8 @@ export async function adminLeaderRoutes(app: FastifyInstance) {
         include: { userRoles: true },
       });
       const roles = user?.userRoles.map((r) => r.roleId) || [];
-      if (!roles.includes("ADMIN") && !roles.includes("LEAD")) {
-        return reply.code(403).send({ success: false, error: "Requires ADMIN or LEAD role." });
+      if (!roles.includes("ADMIN")) {
+        return reply.code(403).send({ success: false, error: "Requires ADMIN role." });
       }
 
       const body = (request.body || {}) as Record<string, unknown>;
@@ -687,8 +687,8 @@ export async function adminLeaderRoutes(app: FastifyInstance) {
         include: { userRoles: true },
       });
       const roles = user?.userRoles.map((r) => r.roleId) || [];
-      if (!roles.includes("ADMIN") && !roles.includes("LEAD")) {
-        return reply.code(403).send({ success: false, error: "Requires ADMIN or LEAD role." });
+      if (!roles.includes("ADMIN")) {
+        return reply.code(403).send({ success: false, error: "Requires ADMIN role." });
       }
 
       const body = (request.body || {}) as Record<string, unknown>;

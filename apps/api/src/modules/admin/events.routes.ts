@@ -1,30 +1,78 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { prisma } from "../../lib/prisma";
 import { getCurrentSession } from "../../lib/session";
 import { recordAuditLog } from "../../lib/audit";
 import { normalizePhoneE164 } from "../../lib/events";
 import { sanitizeBigInt } from "../../lib/bigint";
+import { getSubtreeLeaderIds } from "../../lib/hierarchy";
 import { EventCategory, EventStatus, VolunteerStatus, TaskStatus, TaskPriority, Prisma } from "@prisma/client";
+
+async function resolveEventAuthContext(request: FastifyRequest) {
+  const session = getCurrentSession(request);
+  if (!session) {
+    return { status: 401 as const, error: "Authentication required" };
+  }
+
+  const user = await prisma.userAccount.findUnique({
+    where: { id: session.userId, isActive: true },
+    include: {
+      userRoles: true,
+      supporterAccesses: { where: { isActive: true } },
+    },
+  });
+  if (!user) {
+    return { status: 401 as const, error: "User account not found." };
+  }
+
+  const roles = user.userRoles.map((r) => r.roleId);
+  if (roles.includes("ADMIN")) {
+    return { status: 200 as const, session, user, isAdmin: true as const, subtreeLeaderIds: null as string[] | null };
+  }
+
+  if (!roles.includes("LEAD")) {
+    return { status: 403 as const, error: "Unauthorized. Requires ADMIN or active LEAD role." };
+  }
+
+  const supporterIds = user.supporterAccesses.map((a) => a.supporterId);
+  const leaderNode = supporterIds.length
+    ? await prisma.leaderNetworkNode.findFirst({
+        where: { supporterId: { in: supporterIds }, status: "ACTIVE" },
+      })
+    : null;
+
+  if (!leaderNode) {
+    return { status: 403 as const, error: "Unauthorized. Active appointed Leader profile required." };
+  }
+
+  const subtreeLeaderIds = await getSubtreeLeaderIds(leaderNode.id);
+  return { status: 200 as const, session, user, isAdmin: false as const, leaderNode, subtreeLeaderIds };
+}
+
+async function leaderHasEventAccess(eventId: string, subtreeLeaderIds: string[]): Promise<boolean> {
+  const [volMatch, taskMatch] = await Promise.all([
+    prisma.eventVolunteer.findFirst({
+      where: { eventId, assignedLeaderId: { in: subtreeLeaderIds } },
+      select: { id: true },
+    }),
+    prisma.sevaActivity.findFirst({
+      where: { eventId, assignedLeaderId: { in: subtreeLeaderIds } },
+      select: { id: true },
+    }),
+  ]);
+  return Boolean(volMatch || taskMatch);
+}
 
 export async function adminEventRoutes(app: FastifyInstance) {
   // GET /api/admin/events
   app.get("/api/admin/events", async (request, reply) => {
     try {
-      const session = getCurrentSession(request);
-      if (!session) {
-        return reply.code(401).send({ success: false, error: "Authentication required" });
-      }
-
-      const user = await prisma.userAccount.findUnique({
-        where: { id: session.userId, isActive: true },
-        include: { userRoles: true },
-      });
-      const roles = user?.userRoles.map((r) => r.roleId) || [];
-      if (!roles.includes("ADMIN") && !roles.includes("LEAD")) {
-        return reply.code(403).send({ success: false, error: "Unauthorized. Requires ADMIN or LEAD role." });
+      const auth = await resolveEventAuthContext(request);
+      if (auth.status !== 200) {
+        return reply.code(auth.status).send({ success: false, error: auth.error });
       }
 
       const query = (request.query || {}) as Record<string, string | undefined>;
+      const eventId = query.eventId?.trim();
       const category = query.category?.trim();
       const status = query.status?.trim();
       const search = query.search?.trim() || "";
@@ -32,7 +80,25 @@ export async function adminEventRoutes(app: FastifyInstance) {
       const limit = Math.min(100, Math.max(1, parseInt(query.limit || "50", 10)));
       const skip = (page - 1) * limit;
 
+      if (!auth.isAdmin && eventId) {
+        const allowed = await leaderHasEventAccess(eventId, auth.subtreeLeaderIds!);
+        if (!allowed) {
+          return reply.code(403).send({ success: false, error: "Access denied: event is outside your assigned leadership scope." });
+        }
+      }
+
       const where: Record<string, unknown> = {};
+      if (eventId) where.id = eventId;
+      if (!auth.isAdmin) {
+        where.AND = [
+          {
+            OR: [
+              { volunteers: { some: { assignedLeaderId: { in: auth.subtreeLeaderIds! } } } },
+              { sevaActivities: { some: { assignedLeaderId: { in: auth.subtreeLeaderIds! } } } },
+            ],
+          },
+        ];
+      }
       if (category && Object.values(EventCategory).includes(category as EventCategory)) {
         where.category = category as EventCategory;
       }
@@ -58,9 +124,15 @@ export async function adminEventRoutes(app: FastifyInstance) {
           include: {
             createdBy: { select: { id: true, email: true } },
             registrations: { select: { id: true, status: true, attendeeCount: true } },
-            volunteers: { select: { id: true, status: true } },
-            sevaActivities: { select: { id: true, status: true } },
-            donations: { where: { settlementStatus: "SETTLED" }, select: { amountPaisa: true } },
+            volunteers: auth.isAdmin
+              ? { select: { id: true, status: true } }
+              : { where: { assignedLeaderId: { in: auth.subtreeLeaderIds! } }, select: { id: true, status: true } },
+            sevaActivities: auth.isAdmin
+              ? { select: { id: true, status: true } }
+              : { where: { assignedLeaderId: { in: auth.subtreeLeaderIds! } }, select: { id: true, status: true } },
+            donations: auth.isAdmin
+              ? { where: { settlementStatus: "SETTLED" }, select: { amountPaisa: true } }
+              : false,
           },
         }),
       ]);
@@ -69,7 +141,10 @@ export async function adminEventRoutes(app: FastifyInstance) {
         const confirmedCount = evt.registrations.filter((r) => r.status === "CONFIRMED").reduce((sum, r) => sum + r.attendeeCount, 0);
         const waitlistCount = evt.registrations.filter((r) => r.status === "WAITLISTED").reduce((sum, r) => sum + r.attendeeCount, 0);
         const attendedCount = evt.registrations.filter((r) => r.status === "ATTENDED").reduce((sum, r) => sum + r.attendeeCount, 0);
-        const totalDonationsPaisa = evt.donations.reduce((sum, d) => sum + BigInt(d.amountPaisa), BigInt(0));
+        const totalDonationsPaisa =
+          auth.isAdmin && evt.donations
+            ? evt.donations.reduce((sum, d) => sum + BigInt(d.amountPaisa), BigInt(0))
+            : BigInt(0);
         const completedTasks = evt.sevaActivities.filter((t) => t.status === "COMPLETED").length;
 
         return {
@@ -128,8 +203,8 @@ export async function adminEventRoutes(app: FastifyInstance) {
         include: { userRoles: true },
       });
       const roles = user?.userRoles.map((r) => r.roleId) || [];
-      if (!roles.includes("ADMIN") && !roles.includes("LEAD")) {
-        return reply.code(403).send({ success: false, error: "Unauthorized. Requires ADMIN or LEAD role." });
+      if (!roles.includes("ADMIN")) {
+        return reply.code(403).send({ success: false, error: "Unauthorized. Requires ADMIN role." });
       }
 
       const now = new Date();
@@ -229,9 +304,9 @@ export async function adminEventRoutes(app: FastifyInstance) {
   // GET /api/admin/events/volunteers
   app.get("/api/admin/events/volunteers", async (request, reply) => {
     try {
-      const session = getCurrentSession(request);
-      if (!session) {
-        return reply.code(401).send({ success: false, error: "Authentication required" });
+      const auth = await resolveEventAuthContext(request);
+      if (auth.status !== 200) {
+        return reply.code(auth.status).send({ success: false, error: auth.error });
       }
 
       const query = (request.query || {}) as Record<string, string | undefined>;
@@ -240,9 +315,23 @@ export async function adminEventRoutes(app: FastifyInstance) {
       const status = query.status?.trim();
       const search = query.search?.trim() || "";
 
+      if (!auth.isAdmin && eventId) {
+        const allowed = await leaderHasEventAccess(eventId, auth.subtreeLeaderIds!);
+        if (!allowed) {
+          return reply.code(403).send({ success: false, error: "Access denied: event is outside your assigned leadership scope." });
+        }
+      }
+
       const where: Record<string, unknown> = {};
       if (eventId) where.eventId = eventId;
-      if (leaderId) where.assignedLeaderId = leaderId;
+      if (!auth.isAdmin) {
+        if (leaderId && !auth.subtreeLeaderIds!.includes(leaderId)) {
+          return reply.code(403).send({ success: false, error: "Access denied: leader is outside your subtree." });
+        }
+        where.assignedLeaderId = leaderId ? leaderId : { in: auth.subtreeLeaderIds! };
+      } else if (leaderId) {
+        where.assignedLeaderId = leaderId;
+      }
       if (status && Object.values(VolunteerStatus).includes(status as VolunteerStatus)) {
         where.status = status as VolunteerStatus;
       }
@@ -291,8 +380,8 @@ export async function adminEventRoutes(app: FastifyInstance) {
         include: { userRoles: true },
       });
       const roles = user?.userRoles.map((r) => r.roleId) || [];
-      if (!roles.includes("ADMIN") && !roles.includes("LEAD")) {
-        return reply.code(403).send({ success: false, error: "Unauthorized. Requires ADMIN or LEAD role." });
+      if (!roles.includes("ADMIN")) {
+        return reply.code(403).send({ success: false, error: "Unauthorized. Requires ADMIN role." });
       }
 
       const body = (request.body || {}) as Record<string, unknown>;
@@ -378,17 +467,11 @@ export async function adminEventRoutes(app: FastifyInstance) {
   // PATCH /api/admin/events/volunteers/:id
   app.patch("/api/admin/events/volunteers/:id", async (request, reply) => {
     try {
-      const session = getCurrentSession(request);
-      if (!session) {
-        return reply.code(401).send({ success: false, error: "Authentication required" });
+      const auth = await resolveEventAuthContext(request);
+      if (auth.status !== 200) {
+        return reply.code(auth.status).send({ success: false, error: auth.error });
       }
-
-      const user = await prisma.userAccount.findUnique({
-        where: { id: session.userId, isActive: true },
-        include: { userRoles: true, supporterAccesses: { where: { isActive: true } } },
-      });
-      const roles = user?.userRoles.map((r) => r.roleId) || [];
-      const isAdmin = roles.includes("ADMIN") || roles.includes("LEAD");
+      const { session } = auth;
 
       const { id } = request.params as { id: string };
       const volunteer = await prisma.eventVolunteer.findUnique({
@@ -400,14 +483,19 @@ export async function adminEventRoutes(app: FastifyInstance) {
         return reply.code(404).send({ success: false, error: "Volunteer record not found." });
       }
 
-      if (!isAdmin) {
-        const currentSupporterIds = user?.supporterAccesses.map((a) => a.supporterId) || [];
-        if (!volunteer.assignedLeader?.supporterId || !currentSupporterIds.includes(volunteer.assignedLeader.supporterId)) {
+      if (!auth.isAdmin) {
+        if (!volunteer.assignedLeaderId || !auth.subtreeLeaderIds!.includes(volunteer.assignedLeaderId)) {
           return reply.code(403).send({ success: false, error: "Unauthorized access to volunteer record." });
         }
       }
 
       const body = (request.body || {}) as Record<string, unknown>;
+      if (!auth.isAdmin && body.assignedLeaderId !== undefined) {
+        const nextLeaderId = (body.assignedLeaderId as string | null) || null;
+        if (!nextLeaderId || !auth.subtreeLeaderIds!.includes(nextLeaderId)) {
+          return reply.code(403).send({ success: false, error: "Leaders cannot reassign volunteers outside their subtree." });
+        }
+      }
       const updateData: Record<string, unknown> = {};
 
       if (body.status !== undefined && Object.values(VolunteerStatus).includes(body.status as VolunteerStatus)) {
@@ -448,9 +536,9 @@ export async function adminEventRoutes(app: FastifyInstance) {
   // GET /api/admin/events/seva-tasks
   app.get("/api/admin/events/seva-tasks", async (request, reply) => {
     try {
-      const session = getCurrentSession(request);
-      if (!session) {
-        return reply.code(401).send({ success: false, error: "Authentication required" });
+      const auth = await resolveEventAuthContext(request);
+      if (auth.status !== 200) {
+        return reply.code(auth.status).send({ success: false, error: auth.error });
       }
 
       const query = (request.query || {}) as Record<string, string | undefined>;
@@ -460,9 +548,23 @@ export async function adminEventRoutes(app: FastifyInstance) {
       const status = query.status?.trim();
       const priority = query.priority?.trim();
 
+      if (!auth.isAdmin && eventId) {
+        const allowed = await leaderHasEventAccess(eventId, auth.subtreeLeaderIds!);
+        if (!allowed) {
+          return reply.code(403).send({ success: false, error: "Access denied: event is outside your assigned leadership scope." });
+        }
+      }
+
       const where: Record<string, unknown> = {};
       if (eventId) where.eventId = eventId;
-      if (leaderId) where.assignedLeaderId = leaderId;
+      if (!auth.isAdmin) {
+        if (leaderId && !auth.subtreeLeaderIds!.includes(leaderId)) {
+          return reply.code(403).send({ success: false, error: "Access denied: leader is outside your subtree." });
+        }
+        where.assignedLeaderId = leaderId ? leaderId : { in: auth.subtreeLeaderIds! };
+      } else if (leaderId) {
+        where.assignedLeaderId = leaderId;
+      }
       if (volunteerId) where.assignedVolunteerId = volunteerId;
       if (status && Object.values(TaskStatus).includes(status as TaskStatus)) where.status = status as TaskStatus;
       if (priority && Object.values(TaskPriority).includes(priority as TaskPriority)) where.priority = priority as TaskPriority;
@@ -498,10 +600,12 @@ export async function adminEventRoutes(app: FastifyInstance) {
 
       const user = await prisma.userAccount.findUnique({
         where: { id: session.userId, isActive: true },
-        include: { userRoles: true, supporterAccesses: { where: { isActive: true } } },
+        include: { userRoles: true },
       });
       const roles = user?.userRoles.map((r) => r.roleId) || [];
-      const isAdmin = roles.includes("ADMIN") || roles.includes("LEAD");
+      if (!roles.includes("ADMIN")) {
+        return reply.code(403).send({ success: false, error: "Unauthorized. Requires ADMIN role." });
+      }
 
       const body = (request.body || {}) as Record<string, unknown>;
       const eventId = body.eventId as string | undefined;
@@ -520,14 +624,6 @@ export async function adminEventRoutes(app: FastifyInstance) {
           success: false,
           error: "Task title and seva category are required.",
         });
-      }
-
-      if (!isAdmin) {
-        const currentSupporterId = user?.supporterAccesses[0]?.supporterId;
-        const leaderNode = await prisma.leaderNetworkNode.findUnique({ where: { supporterId: currentSupporterId } });
-        if (!leaderNode || (assignedLeaderId && assignedLeaderId !== leaderNode.id)) {
-          return reply.code(403).send({ success: false, error: "Unauthorized to assign tasks outside your node." });
-        }
       }
 
       const task = await prisma.sevaActivity.create({
@@ -574,17 +670,11 @@ export async function adminEventRoutes(app: FastifyInstance) {
   // PATCH /api/admin/events/seva-tasks/:id
   app.patch("/api/admin/events/seva-tasks/:id", async (request, reply) => {
     try {
-      const session = getCurrentSession(request);
-      if (!session) {
-        return reply.code(401).send({ success: false, error: "Authentication required" });
+      const auth = await resolveEventAuthContext(request);
+      if (auth.status !== 200) {
+        return reply.code(auth.status).send({ success: false, error: auth.error });
       }
-
-      const user = await prisma.userAccount.findUnique({
-        where: { id: session.userId, isActive: true },
-        include: { userRoles: true, supporterAccesses: { where: { isActive: true } } },
-      });
-      const roles = user?.userRoles.map((r) => r.roleId) || [];
-      const isAdmin = roles.includes("ADMIN") || roles.includes("LEAD");
+      const { session } = auth;
 
       const { id } = request.params as { id: string };
       const task = await prisma.sevaActivity.findUnique({ where: { id }, include: { assignedLeader: true } });
@@ -593,14 +683,19 @@ export async function adminEventRoutes(app: FastifyInstance) {
         return reply.code(404).send({ success: false, error: "Seva task not found." });
       }
 
-      if (!isAdmin) {
-        const currentSupporterIds = user?.supporterAccesses.map((a) => a.supporterId) || [];
-        if (!task.assignedLeader?.supporterId || !currentSupporterIds.includes(task.assignedLeader.supporterId)) {
+      if (!auth.isAdmin) {
+        if (!task.assignedLeaderId || !auth.subtreeLeaderIds!.includes(task.assignedLeaderId)) {
           return reply.code(403).send({ success: false, error: "Unauthorized access to seva task." });
         }
       }
 
       const body = (request.body || {}) as Record<string, unknown>;
+      if (!auth.isAdmin && body.assignedLeaderId !== undefined) {
+        const nextLeaderId = (body.assignedLeaderId as string | null) || null;
+        if (!nextLeaderId || !auth.subtreeLeaderIds!.includes(nextLeaderId)) {
+          return reply.code(403).send({ success: false, error: "Leaders cannot reassign seva tasks outside their subtree." });
+        }
+      }
       const updateData: Record<string, unknown> = {};
 
       if (body.status !== undefined && Object.values(TaskStatus).includes(body.status as TaskStatus)) {
@@ -657,8 +752,8 @@ export async function adminEventRoutes(app: FastifyInstance) {
         include: { userRoles: true },
       });
       const roles = user?.userRoles.map((r) => r.roleId) || [];
-      if (!roles.includes("ADMIN") && !roles.includes("LEAD")) {
-        return reply.code(403).send({ success: false, error: "Unauthorized. Requires ADMIN or LEAD role." });
+      if (!roles.includes("ADMIN")) {
+        return reply.code(403).send({ success: false, error: "Unauthorized. Requires ADMIN role." });
       }
 
       const query = (request.query || {}) as Record<string, string | undefined>;

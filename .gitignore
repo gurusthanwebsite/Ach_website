@@ -7,7 +7,7 @@
 /coverage
 
 # Next.js build output
-/.next/
+.next/
 /out/
 
 # Production & Local Environment secrets

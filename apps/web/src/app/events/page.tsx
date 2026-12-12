@@ -111,7 +111,7 @@ export default function PublicEventsPage() {
       <section className="py-8 bg-[#F6F3EC] border-b border-[#E8DFD1] px-4 sm:px-6 lg:px-8 sticky top-16 z-20 backdrop-blur-md bg-opacity-95">
         <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
           {/* Category Pills */}
-          <div className="flex items-center gap-2 overflow-x-auto w-full md:w-auto pb-2 md:pb-0 scrollbar-none [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+          <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
             {CATEGORIES.map((cat) => (
               <button
                 key={cat.id}

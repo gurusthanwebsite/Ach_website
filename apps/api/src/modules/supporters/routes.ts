@@ -210,7 +210,7 @@ export async function supporterRoutes(app: FastifyInstance) {
       }
 
       const body = (request.body || {}) as Record<string, unknown>;
-      const supporterId = body.supporterId as string;
+      const requestedSupporterId = typeof body.supporterId === "string" ? body.supporterId.trim() : "";
       const firstName = body.firstName as string | undefined;
       const lastName = body.lastName as string | undefined;
       const displayName = body.displayName as string | undefined;
@@ -223,12 +223,17 @@ export async function supporterRoutes(app: FastifyInstance) {
       const interests = body.interests as string[] | undefined;
 
       const access = await prisma.accountSupporterAccess.findFirst({
-        where: { userAccountId: session.userId, supporterId, isActive: true },
+        where: {
+          userAccountId: session.userId,
+          ...(requestedSupporterId ? { supporterId: requestedSupporterId } : { accessType: "PRIMARY_OWNER" }),
+          isActive: true,
+        },
       });
 
       if (!access) {
         return reply.code(403).send({ success: false, error: "Profile not found or access denied" });
       }
+      const supporterId = access.supporterId;
 
       const trimmedFirstName = firstName?.trim();
       const trimmedLastName = lastName !== undefined ? lastName?.trim() || null : undefined;

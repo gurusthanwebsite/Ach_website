@@ -27,7 +27,7 @@ export function createSessionCookie(
   const session: AuthSession = { userId, phoneE164, roles, exp };
   const token = signSessionPayload(JSON.stringify(session));
 
-  const isProductionTls = env.isProd && !env.allowHttpCookie;
+  const isProductionTls = env.isProd;
 
   reply.setCookie(SESSION_COOKIE_NAME, token, {
     httpOnly: true,

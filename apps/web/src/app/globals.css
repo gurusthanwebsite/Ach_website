@@ -96,3 +96,66 @@ h1, h2, h3, h4, .font-serif {
   background-image: radial-gradient(rgba(197, 161, 90, 0.06) 1px, transparent 0);
   background-size: 24px 24px;
 }
+
+/* Unified Sanctuary Design System Utilities */
+@keyframes sanctuaryFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-sanctuary-in {
+  animation: sanctuaryFadeIn 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.sanctuary-skeleton {
+  background: linear-gradient(90deg, #EFE9DF 25%, #F8F4ED 50%, #EFE9DF 75%);
+  background-size: 200% 100%;
+  animation: sanctuaryShimmer 1.6s infinite linear;
+}
+
+@keyframes sanctuaryShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.sanctuary-input {
+  width: 100%;
+  background-color: #FBF8F3;
+  border: 1px solid rgba(197, 161, 90, 0.35);
+  border-radius: 0.25rem;
+  padding: 0.65rem 0.875rem;
+  color: #231812;
+  font-size: 0.875rem;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+}
+
+.sanctuary-input:focus {
+  outline: none;
+  background-color: #FFFFFF;
+  border-color: #C5A15A;
+  box-shadow: 0 0 0 3px rgba(197, 161, 90, 0.16);
+}
+
+:focus-visible {
+  outline: 2px solid rgba(197, 161, 90, 0.7);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -22,8 +22,8 @@ export async function adminDonationRoutes(app: FastifyInstance) {
         include: { userRoles: true },
       });
       const roles = user?.userRoles.map((r) => r.roleId) || [];
-      if (!roles.includes("ADMIN") && !roles.includes("LEAD")) {
-        return reply.code(403).send({ success: false, error: "Requires ADMIN or LEAD role." });
+      if (!roles.includes("ADMIN")) {
+        return reply.code(403).send({ success: false, error: "Requires ADMIN role." });
       }
 
       const query = (request.query || {}) as Record<string, string | undefined>;
@@ -529,6 +529,22 @@ export async function adminDonationRoutes(app: FastifyInstance) {
       const gatewayRefundId = `ref_${crypto.randomBytes(8).toString("hex")}`;
 
       const result = await prisma.$transaction(async (tx) => {
+        // Lock the parent payment_transaction row to prevent concurrent over-refund races
+        await tx.$executeRaw`SELECT id FROM payment_transactions WHERE id = ${parentTx.id}::uuid FOR UPDATE`;
+
+        const existingRefunds = await tx.paymentRefund.findMany({
+          where: { paymentTransactionId: parentTx.id, status: { in: ["PENDING", "PROCESSED"] } },
+          select: { amountPaisa: true },
+        });
+        const alreadyRefundedPaisa = existingRefunds.reduce((acc, r) => acc + r.amountPaisa, BigInt(0));
+        const remainingPaisa = parentTx.amountPaisa - alreadyRefundedPaisa;
+
+        if (refundPaisa > remainingPaisa) {
+          throw new Error(
+            `REFUND_LIMIT_EXCEEDED:Requested refund (${paisaToRupees(refundPaisa)} INR) exceeds remaining refundable balance (${paisaToRupees(remainingPaisa)} INR).`
+          );
+        }
+
         const refund = await tx.paymentRefund.create({
           data: {
             paymentTransactionId: parentTx.id,
@@ -542,12 +558,7 @@ export async function adminDonationRoutes(app: FastifyInstance) {
           },
         });
 
-        const allRefunds = await tx.paymentRefund.findMany({
-          where: { paymentTransactionId: parentTx.id, status: { in: ["PENDING", "PROCESSED"] } },
-          select: { amountPaisa: true },
-        });
-
-        const totalRefundedPaisa = allRefunds.reduce((acc, r) => acc + r.amountPaisa, BigInt(0));
+        const totalRefundedPaisa = alreadyRefundedPaisa + refundPaisa;
         const isFullRefund = totalRefundedPaisa >= parentTx.amountPaisa;
 
         const updatedDonation = await tx.donation.update({
@@ -593,10 +604,16 @@ export async function adminDonationRoutes(app: FastifyInstance) {
     } catch (err: unknown) {
       const error = err as Error;
       console.error("[REFUND-CREATE-ERROR]", error);
-      if (error.message.includes("Cumulative refund amount") || error.message.includes("exceeds original transaction amount")) {
+      if (
+        error.message.startsWith("REFUND_LIMIT_EXCEEDED:") ||
+        error.message.includes("Cumulative refund amount") ||
+        error.message.includes("exceeds original transaction amount")
+      ) {
         return reply.code(400).send({
           success: false,
-          error: "Refund limit exceeded: The requested amount exceeds the remaining refundable balance on this transaction.",
+          error: error.message.startsWith("REFUND_LIMIT_EXCEEDED:")
+            ? error.message.replace("REFUND_LIMIT_EXCEEDED:", "")
+            : "Refund limit exceeded: The requested amount exceeds the remaining refundable balance on this transaction.",
         });
       }
       return reply.code(500).send({ success: false, error: error.message });
@@ -768,8 +785,8 @@ export async function adminDonationRoutes(app: FastifyInstance) {
         include: { userRoles: true },
       });
       const roles = user?.userRoles.map((r) => r.roleId) || [];
-      if (!roles.includes("ADMIN") && !roles.includes("LEAD")) {
-        return reply.code(403).send({ success: false, error: "Requires ADMIN or LEAD role." });
+      if (!roles.includes("ADMIN")) {
+        return reply.code(403).send({ success: false, error: "Requires ADMIN role." });
       }
 
       const body = (request.body || {}) as Record<string, unknown>;
