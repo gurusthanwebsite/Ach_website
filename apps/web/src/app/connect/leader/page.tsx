@@ -19,6 +19,12 @@ import {
   UserPlus,
   X,
   GitBranch,
+  Copy,
+  Share2,
+  Search,
+  Trash2,
+  Eye,
+  Bell,
 } from "lucide-react";
 
 interface CoordinatedVolunteer {
@@ -136,17 +142,32 @@ interface RegisteredUserOption {
   city: string | null;
 }
 
+interface LeaderNotificationItem {
+  id: string;
+  type: string;
+  title: string;
+  body: string;
+  isRead: boolean;
+  createdAt: string;
+}
+
 interface LeaderDashboardData {
   leaderProfile: {
     id: string;
     leadershipLevel: string;
     status: string;
     approvedAt: string | null;
+    referralCode?: string | null;
     supporter: {
       id: string;
       displayName: string;
       contactPhoneE164: string;
       city: string | null;
+      stateProvince?: string | null;
+      interests?: {
+        interestId: string;
+        category: { id: string; displayName: string };
+      }[];
     };
     parentLeader: {
       id: string;
@@ -171,6 +192,8 @@ interface LeaderDashboardData {
   childLeaders: ChildLeaderItem[];
   coordinatedVolunteers?: CoordinatedVolunteer[];
   assignedSevaTasks?: AssignedSevaTask[];
+  notifications?: LeaderNotificationItem[];
+  unreadNotificationsCount?: number;
 }
 
 function formatRoleLabel(level: string, hasParent: boolean): string {
@@ -186,7 +209,23 @@ export default function LeaderDashboardPage() {
   const [needsAuth, setNeedsAuth] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<LeaderDashboardData | null>(null);
-  const [activeSubTab, setActiveSubTab] = useState<"tree" | "supporters" | "volunteers" | "tasks">("tree");
+  const [activeSubTab, setActiveSubTab] = useState<"tree" | "supporters" | "volunteers" | "tasks" | "notifications">("tree");
+  const [supporterSearch, setSupporterSearch] = useState("");
+  const [copiedRef, setCopiedRef] = useState(false);
+  const [detailSupporter, setDetailSupporter] = useState<{
+    id: string;
+    name: string;
+    phone: string;
+    email?: string | null;
+    location: string;
+    assignedTo: string;
+    isDirect: boolean;
+    establishedAt: string;
+    interests?: string[];
+    notes?: string | null;
+  } | null>(null);
+  const [unassignTarget, setUnassignTarget] = useState<{ id: string; name: string } | null>(null);
+  const [unassignSubmitting, setUnassignSubmitting] = useState(false);
 
   // Inline Leader OTP Login states
   const [loginPhone, setLoginPhone] = useState("");
@@ -512,8 +551,17 @@ export default function LeaderDashboardPage() {
           ) : (
             <form onSubmit={handleLeaderVerifyOtp} className="space-y-4">
               {devOtp && (
-                <div className="p-3 rounded bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 font-mono text-center">
-                  Dev OTP: <strong>{devOtp}</strong>
+                <div className="p-3 rounded bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 font-mono flex items-center justify-between gap-2">
+                  <span>
+                    Dev OTP: <strong>{devOtp}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setLoginOtp(devOtp)}
+                    className="px-2.5 py-1 rounded bg-emerald-700 text-white text-[10px] font-sans font-semibold uppercase tracking-wider hover:bg-emerald-800 transition"
+                  >
+                    Auto-Fill
+                  </button>
                 </div>
               )}
               <div>
@@ -601,7 +649,59 @@ export default function LeaderDashboardPage() {
   const { leaderProfile, metrics, directSupporters, childLeaders } = data;
   const volunteers = data.coordinatedVolunteers || [];
   const tasks = data.assignedSevaTasks || [];
+  const notifications = data.notifications || [];
+  const unreadNotificationsCount = data.unreadNotificationsCount || 0;
   const myRoleLabel = formatRoleLabel(leaderProfile.leadershipLevel, Boolean(leaderProfile.parentLeader));
+  const leaderArea = [leaderProfile.supporter.city, leaderProfile.supporter.stateProvince].filter(Boolean).join(", ") || "Not specified";
+  const leaderSevaList = (leaderProfile.supporter.interests || []).map((i) => i.category.displayName);
+  const referralCode = leaderProfile.referralCode || "";
+  const referralUrl =
+    typeof window !== "undefined" && referralCode
+      ? `${window.location.origin}/connect/register?ref=${encodeURIComponent(referralCode)}`
+      : referralCode
+      ? `/connect/register?ref=${encodeURIComponent(referralCode)}`
+      : "";
+
+  const handleCopyReferral = () => {
+    if (!referralUrl) return;
+    navigator.clipboard.writeText(referralUrl);
+    setCopiedRef(true);
+    setTimeout(() => setCopiedRef(false), 2000);
+  };
+
+  const handleUnassignSupporter = async () => {
+    if (!unassignTarget) return;
+    setUnassignSubmitting(true);
+    setFeedbackMsg(null);
+    try {
+      const res = await fetch(`/api/leader/supporters/${unassignTarget.id}/unassign`, { method: "POST" });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setFeedbackMsg({ text: json.error || "Failed to unassign supporter.", isError: true });
+      } else {
+        setFeedbackMsg({ text: json.message || "Supporter unassigned." });
+        setUnassignTarget(null);
+        await loadLeaderDashboard();
+      }
+    } catch {
+      setFeedbackMsg({ text: "Network error while unassigning supporter.", isError: true });
+    } finally {
+      setUnassignSubmitting(false);
+    }
+  };
+
+  const handleMarkNotificationsRead = async (notificationId?: string) => {
+    try {
+      await fetch("/api/leader/notifications/read", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(notificationId ? { notificationId } : {}),
+      });
+      await loadLeaderDashboard();
+    } catch {
+      // ignore
+    }
+  };
 
   // Combined list of all supporters in this leader's tree (direct + under Sub-Leaders)
   const allTreeSupporters = [
@@ -609,23 +709,40 @@ export default function LeaderDashboardPage() {
       id: rel.relationshipId,
       name: rel.supporter.displayName,
       phone: rel.supporter.contactPhoneE164,
+      email: rel.supporter.contactEmail,
       location: [rel.supporter.city, rel.supporter.stateProvince].filter(Boolean).join(", ") || "—",
       assignedTo: "Me (Direct)",
       isDirect: true,
       establishedAt: rel.establishedAt,
+      interests: (rel.supporter.interests || []).map((i) => i.category.displayName),
+      notes: rel.notes,
     })),
     ...childLeaders.flatMap((sub) =>
       (sub.supporterLinks || []).map((link) => ({
         id: link.id,
         name: link.supporter.displayName,
         phone: link.supporter.contactPhoneE164,
+        email: null as string | null,
         location: [link.supporter.city, link.supporter.stateProvince].filter(Boolean).join(", ") || "—",
         assignedTo: `${sub.supporter.displayName} (Sub-Leader)`,
         isDirect: false,
         establishedAt: link.establishedAt,
+        interests: [] as string[],
+        notes: null as string | null,
       }))
     ),
   ];
+
+  const filteredSupporters = allTreeSupporters.filter((s) => {
+    const q = supporterSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      s.name.toLowerCase().includes(q) ||
+      s.phone.toLowerCase().includes(q) ||
+      s.location.toLowerCase().includes(q) ||
+      s.assignedTo.toLowerCase().includes(q)
+    );
+  });
 
   const filteredVolunteers = volunteers.filter((v) => volunteerFilter === "ALL" || v.status === volunteerFilter);
   const filteredTasks = tasks.filter((t) => taskFilter === "ALL" || t.status === taskFilter);
@@ -706,32 +823,87 @@ export default function LeaderDashboardPage() {
           </div>
         )}
 
-        {/* Role Banner */}
-        <div className="p-6 rounded-lg bg-white border border-[#E5DFD3] shadow-sacred flex flex-col md:flex-row md:items-center md:justify-between gap-6">
-          <div className="space-y-2">
-            <div className="flex items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider bg-emerald-50 text-emerald-800 border border-emerald-300">
-                {leaderProfile.status}
-              </span>
-              <span className="text-xs text-[#735D4F] font-mono">
-                Role: <strong className="text-[#231812]">{myRoleLabel}</strong>
-              </span>
+        {/* Role Banner + A6 Profile Metadata + A1 Referral Link */}
+        <div className="p-6 rounded-lg bg-white border border-[#E5DFD3] shadow-sacred space-y-5">
+          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6">
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="px-2.5 py-0.5 rounded text-[10px] font-mono font-bold uppercase tracking-wider bg-emerald-50 text-emerald-800 border border-emerald-300">
+                  {leaderProfile.status}
+                </span>
+                <span className="text-xs text-[#735D4F] font-mono">
+                  Role: <strong className="text-[#231812]">{myRoleLabel}</strong>
+                </span>
+                <span className="text-xs text-[#735D4F] font-mono">
+                  • Area: <strong className="text-[#231812]">{leaderArea}</strong>
+                </span>
+              </div>
+              <p className="text-xs text-[#5A4B41] leading-relaxed max-w-2xl">
+                Manage the Supporters in your tree, coordinate Sub-Leaders, check in event volunteers, and track assigned seva tasks.
+              </p>
+              {leaderSevaList.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  <span className="text-[10px] uppercase tracking-wider font-semibold text-[#947228] mr-1">My Seva:</span>
+                  {leaderSevaList.map((seva) => (
+                    <span
+                      key={seva}
+                      className="px-2 py-0.5 rounded-full text-[10px] bg-[#F7F1E5] text-[#5C4518] border border-[#DFD3C3]"
+                    >
+                      {seva}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
-            <p className="text-xs text-[#5A4B41] leading-relaxed max-w-2xl">
-              Manage the Supporters in your tree, coordinate Sub-Leaders, check in event volunteers, and track assigned seva tasks. You can assign registered users as Supporters only within your own tree.
-            </p>
+
+            {leaderProfile.parentLeader && (
+              <div className="p-3.5 rounded bg-[#FAF7F2] border border-[#E5DECF] space-y-1 text-xs shrink-0">
+                <span className="text-[10px] uppercase font-bold text-[#947228] block">
+                  Reporting To (Parent Leader)
+                </span>
+                <div className="font-semibold text-[#231812]">
+                  {leaderProfile.parentLeader.supporter.displayName}
+                </div>
+                <div className="text-[11px] font-mono text-[#735D4F]">
+                  {leaderProfile.parentLeader.supporter.contactPhoneE164}
+                </div>
+              </div>
+            )}
           </div>
 
-          {leaderProfile.parentLeader && (
-            <div className="p-3.5 rounded bg-[#FAF7F2] border border-[#E5DECF] space-y-1 text-xs shrink-0">
-              <span className="text-[10px] uppercase font-bold text-[#947228] block">
-                Reporting To (Leader)
-              </span>
-              <div className="font-semibold text-[#231812]">
-                {leaderProfile.parentLeader.supporter.displayName}
+          {referralCode && (
+            <div className="pt-4 border-t border-[#EAE4D9] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="space-y-1 min-w-0">
+                <span className="text-[10px] uppercase tracking-wider font-bold text-[#947228] block">
+                  Devotee Referral Link (Auto-Assigns Under You)
+                </span>
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="px-2 py-0.5 rounded bg-[#231812] text-[#FBF8F3] font-mono font-semibold">
+                    {referralCode}
+                  </span>
+                  <span className="font-mono text-[11px] text-[#5A4B41] truncate max-w-md">{referralUrl}</span>
+                </div>
               </div>
-              <div className="text-[11px] font-mono text-[#735D4F]">
-                {leaderProfile.parentLeader.supporter.contactPhoneE164}
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleCopyReferral}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-[#DFD3C3] bg-[#FAF7F2] text-xs font-semibold text-[#231812] hover:bg-[#EFE7D8] transition"
+                >
+                  {copiedRef ? <Check className="w-3.5 h-3.5 text-emerald-700" /> : <Copy className="w-3.5 h-3.5 text-[#947228]" />}
+                  <span>{copiedRef ? "Copied" : "Copy Link"}</span>
+                </button>
+                <a
+                  href={`https://wa.me/?text=${encodeURIComponent(
+                    `Namaste! Join Gurusthan Arunachalam Connect using my referral link: ${referralUrl}`
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-emerald-700 text-white text-xs font-semibold hover:bg-emerald-800 transition"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  <span>WhatsApp Share</span>
+                </a>
               </div>
             </div>
           )}
@@ -841,6 +1013,22 @@ export default function LeaderDashboardPage() {
             }`}
           >
             Seva Tasks ({tasks.length})
+          </button>
+          <button
+            onClick={() => setActiveSubTab("notifications")}
+            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded text-xs font-sans uppercase tracking-wider font-semibold whitespace-nowrap transition ${
+              activeSubTab === "notifications"
+                ? "bg-[#231812] text-[#FBF8F3] shadow-xs"
+                : "text-[#5A4B41] hover:bg-[#FAF7F2] hover:text-[#231812]"
+            }`}
+          >
+            <Bell className="w-3.5 h-3.5" />
+            <span>Notifications</span>
+            {unreadNotificationsCount > 0 && (
+              <span className="px-1.5 py-0.2 rounded-full bg-[#C5A15A] text-[#231812] text-[10px] font-mono font-bold">
+                {unreadNotificationsCount}
+              </span>
+            )}
           </button>
         </div>
 
@@ -998,27 +1186,39 @@ export default function LeaderDashboardPage() {
           </div>
         )}
 
-        {/* Tab 2: Supporters */}
+        {/* Tab 2: Supporters (A3 Search, A4 Unassign + Confirm, A5 Detail View) */}
         {activeSubTab === "supporters" && (
           <div className="bg-white border border-[#E5DFD3] rounded-lg shadow-sacred overflow-hidden">
-            <div className="p-4 border-b border-[#EAE4D9] flex items-center justify-between">
+            <div className="p-4 border-b border-[#EAE4D9] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h3 className="text-sm font-bold text-[#231812]">Supporters in Your Tree</h3>
                 <p className="text-xs text-[#735D4F]">All supporters assigned directly to you or to your Sub-Leaders</p>
               </div>
-              <button
-                onClick={() => openAssignModal(leaderProfile.id)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#231812] text-[#FBF8F3] text-xs font-semibold hover:bg-[#3D2C22] transition"
-              >
-                <UserPlus className="w-3.5 h-3.5 text-[#C5A15A]" />
-                <span>Assign Supporter</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-[#735D4F] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={supporterSearch}
+                    onChange={(e) => setSupporterSearch(e.target.value)}
+                    placeholder="Search name, phone, city..."
+                    className="pl-8 pr-3 py-1.5 rounded border border-[#DFD3C3] bg-[#FAF7F2] text-xs text-[#231812] focus:outline-none focus:border-[#C5A15A]"
+                  />
+                </div>
+                <button
+                  onClick={() => openAssignModal(leaderProfile.id)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-[#231812] text-[#FBF8F3] text-xs font-semibold hover:bg-[#3D2C22] transition"
+                >
+                  <UserPlus className="w-3.5 h-3.5 text-[#C5A15A]" />
+                  <span>Assign Supporter</span>
+                </button>
+              </div>
             </div>
 
-            {allTreeSupporters.length === 0 ? (
+            {filteredSupporters.length === 0 ? (
               <div className="p-12 text-center text-[#735D4F] text-xs space-y-2">
                 <HeartHandshake className="w-8 h-8 text-[#C5A15A] mx-auto" />
-                <p>No supporters assigned to your tree yet.</p>
+                <p>{supporterSearch ? "No supporters match your search." : "No supporters assigned to your tree yet."}</p>
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -1029,11 +1229,12 @@ export default function LeaderDashboardPage() {
                       <th className="py-3.5 px-4">Mobile</th>
                       <th className="py-3.5 px-4">Location</th>
                       <th className="py-3.5 px-4">Assigned Under</th>
-                      <th className="py-3.5 px-4 text-right">Added</th>
+                      <th className="py-3.5 px-4">Added</th>
+                      <th className="py-3.5 px-4 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#EAE4D9] font-sans">
-                    {allTreeSupporters.map((s) => (
+                    {filteredSupporters.map((s) => (
                       <tr key={s.id} className="hover:bg-[#FAF7F2]/80 transition">
                         <td className="py-3.5 px-4 font-semibold text-[#231812]">{s.name}</td>
                         <td className="py-3.5 px-4 font-mono text-[#5A4B41]">{s.phone}</td>
@@ -1049,8 +1250,28 @@ export default function LeaderDashboardPage() {
                             {s.assignedTo}
                           </span>
                         </td>
-                        <td className="py-3.5 px-4 text-right text-[11px] font-mono text-[#735D4F]">
+                        <td className="py-3.5 px-4 text-[11px] font-mono text-[#735D4F]">
                           {new Date(s.establishedAt).toLocaleDateString()}
+                        </td>
+                        <td className="py-3.5 px-4 text-right">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setDetailSupporter(s)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[#DFD3C3] bg-[#FAF7F2] text-[11px] font-medium text-[#231812] hover:bg-[#EFE7D8]"
+                            >
+                              <Eye className="w-3 h-3 text-[#947228]" />
+                              <span>Details</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setUnassignTarget({ id: s.id, name: s.name })}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded border border-red-200 bg-red-50 text-[11px] font-medium text-red-700 hover:bg-red-100"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>Remove</span>
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -1266,7 +1487,176 @@ export default function LeaderDashboardPage() {
             )}
           </div>
         )}
+
+        {/* Tab 5: Notifications (A8) */}
+        {activeSubTab === "notifications" && (
+          <div className="bg-white border border-[#E5DFD3] rounded-lg shadow-sacred overflow-hidden">
+            <div className="p-4 border-b border-[#EAE4D9] flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-[#231812] flex items-center gap-2">
+                  <Bell className="w-4 h-4 text-[#947228]" />
+                  <span>Leader Notifications</span>
+                </h3>
+                <p className="text-xs text-[#735D4F]">Updates on new supporters, attributed donations, and assigned seva tasks</p>
+              </div>
+              {unreadNotificationsCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => handleMarkNotificationsRead()}
+                  className="px-3 py-1.5 rounded border border-[#DFD3C3] bg-[#FAF7F2] text-xs font-semibold text-[#231812] hover:bg-[#EFE7D8] transition"
+                >
+                  Mark All Read
+                </button>
+              )}
+            </div>
+            {notifications.length === 0 ? (
+              <div className="p-12 text-center text-xs text-[#735D4F] space-y-2">
+                <Bell className="w-7 h-7 text-[#C5A15A] mx-auto" />
+                <p>No notifications yet.</p>
+              </div>
+            ) : (
+              <div className="divide-y divide-[#EAE4D9]">
+                {notifications.map((n) => (
+                  <div
+                    key={n.id}
+                    className={`p-4 flex items-start justify-between gap-4 ${n.isRead ? "bg-white" : "bg-amber-50/50"}`}
+                  >
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="px-2 py-0.5 rounded text-[10px] font-mono uppercase bg-[#F2ECE1] text-[#7A5B20] border border-[#DECDB3]">
+                          {n.type}
+                        </span>
+                        <span className="text-xs font-semibold text-[#231812]">{n.title}</span>
+                      </div>
+                      <p className="text-xs text-[#5A4B41]">{n.body}</p>
+                      <span className="text-[10px] font-mono text-[#8A7969] block">
+                        {new Date(n.createdAt).toLocaleString("en-IN")}
+                      </span>
+                    </div>
+                    {!n.isRead && (
+                      <button
+                        type="button"
+                        onClick={() => handleMarkNotificationsRead(n.id)}
+                        className="text-[11px] font-semibold text-[#947228] hover:underline shrink-0"
+                      >
+                        Mark read
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
+
+      {/* A5 Supporter Detail Modal */}
+      {detailSupporter && (
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white border border-[#E5DFD3] rounded-xl max-w-md w-full p-6 shadow-xl space-y-4">
+            <div className="flex items-center justify-between border-b border-[#EAE4D9] pb-3">
+              <div>
+                <span className="text-[10px] uppercase tracking-widest text-[#947228] font-semibold block">
+                  Supporter Details
+                </span>
+                <h3 className="text-lg font-serif font-bold text-[#231812]">{detailSupporter.name}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetailSupporter(null)}
+                className="p-1.5 rounded text-[#735D4F] hover:bg-[#FAF7F2]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-2.5 text-xs">
+              <div className="flex justify-between">
+                <span className="text-[#735D4F]">Mobile:</span>
+                <span className="font-mono text-[#231812]">{detailSupporter.phone}</span>
+              </div>
+              {detailSupporter.email && (
+                <div className="flex justify-between">
+                  <span className="text-[#735D4F]">Email:</span>
+                  <span className="text-[#231812]">{detailSupporter.email}</span>
+                </div>
+              )}
+              <div className="flex justify-between">
+                <span className="text-[#735D4F]">Location:</span>
+                <span className="text-[#231812]">{detailSupporter.location}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[#735D4F]">Assigned Under:</span>
+                <span className="font-semibold text-[#231812]">{detailSupporter.assignedTo}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[#735D4F]">Joined Tree:</span>
+                <span className="font-mono text-[#231812]">
+                  {new Date(detailSupporter.establishedAt).toLocaleDateString()}
+                </span>
+              </div>
+              {detailSupporter.interests && detailSupporter.interests.length > 0 && (
+                <div className="pt-2 border-t border-[#EAE4D9]">
+                  <span className="text-[#735D4F] block mb-1.5">Seva Interests:</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {detailSupporter.interests.map((seva) => (
+                      <span
+                        key={seva}
+                        className="px-2 py-0.5 rounded-full text-[10px] bg-[#F7F1E5] text-[#5C4518] border border-[#DFD3C3]"
+                      >
+                        {seva}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+              {detailSupporter.notes && (
+                <div className="pt-2 border-t border-[#EAE4D9]">
+                  <span className="text-[#735D4F] block mb-1">Notes:</span>
+                  <p className="text-[#231812] bg-[#FAF7F2] p-2.5 rounded border border-[#EAE4D9]">{detailSupporter.notes}</p>
+                </div>
+              )}
+            </div>
+            <div className="pt-2 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setDetailSupporter(null)}
+                className="px-4 py-2 rounded bg-[#231812] text-[#FBF8F3] text-xs font-semibold"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* A4 Unassign Supporter Confirmation Modal */}
+      {unassignTarget && (
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white border border-[#E5DFD3] rounded-xl max-w-sm w-full p-6 shadow-xl space-y-4">
+            <h3 className="text-base font-serif font-bold text-[#231812]">Remove Supporter from Tree</h3>
+            <p className="text-xs text-[#5A4B41] leading-relaxed">
+              Are you sure you want to unassign <strong>{unassignTarget.name}</strong> from your leadership tree?
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setUnassignTarget(null)}
+                className="px-3.5 py-2 rounded border border-[#DFD3C3] text-xs text-[#5A4B41] hover:bg-[#FAF7F2]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={unassignSubmitting}
+                onClick={handleUnassignSupporter}
+                className="px-4 py-2 rounded bg-red-700 text-white text-xs font-semibold hover:bg-red-800 disabled:opacity-50"
+              >
+                {unassignSubmitting ? "Removing..." : "Confirm Remove"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Assign Supporter to My Tree Modal */}
       {assignModalOpen && (

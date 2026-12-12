@@ -3,6 +3,7 @@ import { env } from "./config/env";
 import { registerSecurityPlugins } from "./plugins/security";
 import { registerAllRoutes } from "./routes";
 import { prisma } from "./lib/prisma";
+import { SESSION_COOKIE_NAME, getCurrentSession, clearSessionCookie } from "./lib/session";
 
 export async function buildApp() {
   const app = Fastify({
@@ -13,6 +14,23 @@ export async function buildApp() {
   });
 
   await registerSecurityPlugins(app);
+
+  // Enforce DB-backed session revocation for all routes when `sid` is present
+  app.addHook("onRequest", async (request, reply) => {
+    const session = getCurrentSession(request);
+    if (session?.sid) {
+      const dbSession = await prisma.userSession.findUnique({
+        where: { id: session.sid },
+        select: { revokedAt: true, expiresAt: true },
+      });
+      if (!dbSession || dbSession.revokedAt !== null || dbSession.expiresAt <= new Date()) {
+        if (request.cookies) {
+          delete request.cookies[SESSION_COOKIE_NAME];
+        }
+        clearSessionCookie(reply);
+      }
+    }
+  });
 
   app.setErrorHandler((error, request, reply) => {
     const statusCode = (error as { statusCode?: number }).statusCode || 500;

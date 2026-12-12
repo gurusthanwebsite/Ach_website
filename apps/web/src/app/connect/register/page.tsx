@@ -36,6 +36,18 @@ export default function SupporterRegisterPage() {
   const [selectedInterests, setSelectedInterests] = useState<string[]>([]);
   const [consentTerms, setConsentTerms] = useState(true);
   const [consentSevaUpdates, setConsentSevaUpdates] = useState(true);
+  const [referralCode, setReferralCode] = useState("");
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const urlRef = params.get("ref")?.trim().toUpperCase();
+    const storedRef = sessionStorage.getItem("gurusthan_leader_ref")?.trim().toUpperCase();
+    const resolvedRef = urlRef || storedRef || "";
+    if (resolvedRef) {
+      setReferralCode(resolvedRef);
+      sessionStorage.setItem("gurusthan_leader_ref", resolvedRef);
+    }
+  }, []);
 
   useEffect(() => {
     async function init() {
@@ -115,6 +127,7 @@ export default function SupporterRegisterPage() {
           postalCode: postalCode.trim() || undefined,
           preferredLanguage,
           interests: selectedInterests,
+          referralCode: referralCode || undefined,
           consents: [
             { purpose: "COMMUNITY_GUIDELINES", isGranted: consentTerms },
             { purpose: "SEVA_COMMUNICATIONS", isGranted: consentSevaUpdates },
@@ -130,6 +143,7 @@ export default function SupporterRegisterPage() {
         return;
       }
 
+      sessionStorage.removeItem("gurusthan_leader_ref");
       router.push("/connect/profile");
     } catch {
       setError("Submission failed. Please check connection.");
@@ -168,6 +182,25 @@ export default function SupporterRegisterPage() {
             Join the sacred fellowship of ARC Gurusthan Arunachalam. Share your seva interests to receive guided opportunities.
           </p>
         </div>
+
+        {referralCode && (
+          <div className="mb-6 p-3.5 bg-amber-50/90 border border-spiritual-gold/40 rounded text-spiritual-earth text-xs flex items-center justify-between gap-2">
+            <span>
+              Invited via Leader Referral Code:{" "}
+              <strong className="font-mono text-spiritual-goldDark">{referralCode}</strong>
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setReferralCode("");
+                sessionStorage.removeItem("gurusthan_leader_ref");
+              }}
+              className="text-[11px] underline text-spiritual-stone hover:text-spiritual-earth"
+            >
+              Clear
+            </button>
+          </div>
+        )}
 
         {error && (
           <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded text-red-800 text-xs flex items-center gap-2.5">

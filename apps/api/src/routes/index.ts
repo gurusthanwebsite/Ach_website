@@ -9,6 +9,7 @@ import { adminCoreRoutes } from "../modules/admin/core.routes";
 import { adminLeaderRoutes } from "../modules/admin/leaders.routes";
 import { adminDonationRoutes } from "../modules/admin/donations.routes";
 import { adminEventRoutes } from "../modules/admin/events.routes";
+import { adminExpenseRoutes } from "../modules/admin/expenses.routes";
 
 export async function registerAllRoutes(app: FastifyInstance) {
   await app.register(authRoutes);
@@ -21,4 +22,5 @@ export async function registerAllRoutes(app: FastifyInstance) {
   await app.register(adminLeaderRoutes);
   await app.register(adminDonationRoutes);
   await app.register(adminEventRoutes);
+  await app.register(adminExpenseRoutes);
 }

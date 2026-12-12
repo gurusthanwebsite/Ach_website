@@ -137,7 +137,7 @@ export async function donationRoutes(app: FastifyInstance) {
       if (referralCode && referralCode.trim()) {
         referralRecord = await prisma.donationReferralCode.findUnique({
           where: { code: referralCode.trim().toUpperCase(), isActive: true },
-          include: { leaderNode: { include: { supporter: { select: { displayName: true } } } } },
+          include: { leaderNode: { include: { supporter: { select: { id: true, displayName: true } } } } },
         });
       }
 
@@ -214,6 +214,23 @@ export async function donationRoutes(app: FastifyInstance) {
           paymentMethod,
         },
       });
+
+      if (referralRecord?.leaderNode?.supporter?.id) {
+        const leaderAcct = await prisma.accountSupporterAccess.findFirst({
+          where: { supporterId: referralRecord.leaderNode.supporter.id, accessType: "PRIMARY_OWNER", isActive: true },
+          select: { userAccountId: true },
+        });
+        if (leaderAcct) {
+          await prisma.notification.create({
+            data: {
+              userId: leaderAcct.userAccountId,
+              type: "DONATION",
+              title: "New Referral Donation Received",
+              body: `₹${parsedAmount.toLocaleString("en-IN")} offering (${purpose}) attributed to your referral code ${referralRecord.code}.`,
+            },
+          });
+        }
+      }
 
       return reply.code(201).send(
         sanitizeBigInt({

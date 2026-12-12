@@ -33,8 +33,8 @@ export async function supporterRoutes(app: FastifyInstance) {
         return reply.code(401).send({ success: false, error: "Authentication required" });
       }
 
-      const body = (request.body || {}) as RegisterInput;
-      const { firstName, lastName, displayName, contactEmail, city, stateProvince, country, postalCode, preferredLanguage, interests, consents } = body;
+      const body = (request.body || {}) as RegisterInput & { referralCode?: string };
+      const { firstName, lastName, displayName, contactEmail, city, stateProvince, country, postalCode, preferredLanguage, interests, consents, referralCode } = body;
 
       if (!firstName || !firstName.trim()) {
         return reply.code(400).send({ success: false, error: "First name is required" });
@@ -118,7 +118,40 @@ export async function supporterRoutes(app: FastifyInstance) {
           });
         }
 
-        return { supporter, access };
+        let assignedLeader: { id: string; supporterId: string; referralCode: string | null; displayName: string } | null = null;
+        if (referralCode && typeof referralCode === "string" && referralCode.trim()) {
+          const normalizedRef = referralCode.trim().toUpperCase();
+          const refLeader = await tx.leaderNetworkNode.findFirst({
+            where: { referralCode: normalizedRef, status: "ACTIVE" },
+            include: { supporter: { select: { displayName: true } } },
+          });
+          if (refLeader && refLeader.supporterId !== supporter.id) {
+            const existingRel = await tx.supporterLeaderRelationship.findFirst({
+              where: { supporterId: supporter.id, status: "ACTIVE" },
+              select: { id: true },
+            });
+            if (!existingRel) {
+              await tx.supporterLeaderRelationship.create({
+                data: {
+                  supporterId: supporter.id,
+                  leaderNodeId: refLeader.id,
+                  relationshipType: "SEVA_COORDINATOR",
+                  isPrimary: true,
+                  status: "ACTIVE",
+                  notes: `Auto-assigned via leader referral code ${normalizedRef}`,
+                },
+              });
+              assignedLeader = {
+                id: refLeader.id,
+                supporterId: refLeader.supporterId,
+                referralCode: refLeader.referralCode,
+                displayName: refLeader.supporter.displayName,
+              };
+            }
+          }
+        }
+
+        return { supporter, access, assignedLeader };
       });
 
       await recordAuditLog({
@@ -136,6 +169,36 @@ export async function supporterRoutes(app: FastifyInstance) {
           interestsCount: interests?.length || 0,
         },
       });
+
+      if (result.assignedLeader) {
+        await recordAuditLog({
+          actorUserId: session.userId,
+          action: "SUPPORTER_REFERRAL_ASSIGNED",
+          targetEntity: "supporter_leader_relationships",
+          targetId: result.supporter.id,
+          clientIp: ipAddress,
+          sanitizedDiff: {
+            supporterId: result.supporter.id,
+            leaderNodeId: result.assignedLeader.id,
+            referralCode: result.assignedLeader.referralCode,
+          },
+        });
+
+        const leaderAccount = await prisma.accountSupporterAccess.findFirst({
+          where: { supporterId: result.assignedLeader.supporterId, accessType: "PRIMARY_OWNER", isActive: true },
+          select: { userAccountId: true },
+        });
+        if (leaderAccount) {
+          await prisma.notification.create({
+            data: {
+              userId: leaderAccount.userAccountId,
+              type: "NEW_SUPPORTER",
+              title: "New Devotee Joined via Your Referral",
+              body: `${result.supporter.displayName} registered using your referral link (${result.assignedLeader.referralCode}).`,
+            },
+          });
+        }
+      }
 
       return reply.send(
         sanitizeBigInt({

@@ -232,6 +232,11 @@ model UserAccount {
   approvedReceipts    DonationReceipt[]        @relation("ReceiptApprover")
   auditActions        AuditLog[]               @relation("AuditActor")
   createdEvents       Event[]                  @relation("EventCreator")
+  createdExpenses     Expense[]                @relation("ExpenseCreator")
+  approvedExpenses    Expense[]                @relation("ExpenseApprover")
+  sessions            UserSession[]            @relation("SessionOwner")
+  revokedSessions     UserSession[]            @relation("SessionRevoker")
+  notifications       Notification[]           @relation("UserNotifications")
 
   @@map("user_accounts")
 }
@@ -464,6 +469,7 @@ model LeaderNetworkNode {
   approvedAt      DateTime?        @map("approved_at") @db.Timestamptz
   retiredAt       DateTime?        @map("retired_at") @db.Timestamptz
   approvalNotes   String?          @map("approval_notes") @db.Text
+  referralCode    String?          @unique @map("referral_code") @db.VarChar(64)
   createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz
   updatedAt       DateTime         @updatedAt @map("updated_at") @db.Timestamptz
 
@@ -884,4 +890,88 @@ model EventNotificationLog {
   @@index([eventId, status])
   @@index([registrationId])
   @@map("event_notification_logs")
+}
+
+// ============================================================================
+// PHASE 6+: EXPENSES, SESSIONS, LOGIN ATTEMPTS & LEADER NOTIFICATIONS
+// ============================================================================
+
+enum ExpenseStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model Expense {
+  id               String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  title            String        @db.VarChar(200)
+  category         String        @db.VarChar(100)
+  amountPaise      Int           @map("amount_paise")
+  expenseDate      DateTime      @map("expense_date") @db.Timestamptz
+  paidTo           String?       @map("paid_to") @db.VarChar(200)
+  paymentMethod    String?       @map("payment_method") @db.VarChar(64)
+  reference        String?       @db.VarChar(120)
+  billUrl          String?       @map("bill_url") @db.Text
+  notes            String?       @db.Text
+  status           ExpenseStatus @default(PENDING)
+  createdByUserId  String        @map("created_by_user_id") @db.Uuid
+  approvedByUserId String?       @map("approved_by_user_id") @db.Uuid
+  approvedAt       DateTime?     @map("approved_at") @db.Timestamptz
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+
+  createdBy  UserAccount  @relation("ExpenseCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  approvedBy UserAccount? @relation("ExpenseApprover", fields: [approvedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([status, expenseDate])
+  @@index([createdByUserId])
+  @@map("expenses")
+}
+
+model UserSession {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId          String    @map("user_id") @db.Uuid
+  ipAddress       String?   @map("ip_address") @db.VarChar(64)
+  userAgent       String?   @map("user_agent") @db.VarChar(500)
+  expiresAt       DateTime  @map("expires_at") @db.Timestamptz
+  revokedAt       DateTime? @map("revoked_at") @db.Timestamptz
+  revokedByUserId String?   @map("revoked_by_user_id") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  user      UserAccount  @relation("SessionOwner", fields: [userId], references: [id], onDelete: Cascade)
+  revokedBy UserAccount? @relation("SessionRevoker", fields: [revokedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+  @@map("user_sessions")
+}
+
+model LoginAttempt {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  identifier    String   @db.VarChar(255)
+  authType      String   @map("auth_type") @db.VarChar(40)
+  success       Boolean
+  ipAddress     String?  @map("ip_address") @db.VarChar(64)
+  userAgent     String?  @map("user_agent") @db.VarChar(500)
+  failureReason String?  @map("failure_reason") @db.VarChar(255)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([createdAt])
+  @@index([identifier])
+  @@map("login_attempts")
+}
+
+model Notification {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  type      String   @db.VarChar(64)
+  title     String   @db.VarChar(200)
+  body      String   @db.Text
+  isRead    Boolean  @default(false) @map("is_read")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  user UserAccount @relation("UserNotifications", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+  @@map("notifications")
 }

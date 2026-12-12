@@ -2,7 +2,8 @@ import type { FastifyInstance } from "fastify";
 import { prisma } from "../../lib/prisma";
 import { getCurrentSession } from "../../lib/session";
 import { sanitizeBigInt } from "../../lib/bigint";
-import { verifyAuditLogChain } from "../../lib/audit";
+import { verifyAuditLogChain, recordAuditLog } from "../../lib/audit";
+import { getClientIp } from "../../middleware/auth";
 import { Prisma } from "@prisma/client";
 
 export async function adminCoreRoutes(app: FastifyInstance) {
@@ -151,6 +152,7 @@ export async function adminCoreRoutes(app: FastifyInstance) {
       const query = (request.query || {}) as Record<string, string | undefined>;
       const search = query.search?.trim() || "";
       const interestFilter = query.interest?.trim() || "";
+      const roleFilter = query.role?.trim().toUpperCase() || "";
       const page = Math.max(1, parseInt(query.page || "1", 10));
       const limit = Math.min(100, Math.max(1, parseInt(query.limit || "50", 10)));
       const skip = (page - 1) * limit;
@@ -173,6 +175,15 @@ export async function adminCoreRoutes(app: FastifyInstance) {
         where.interests = { some: { interestId: interestFilter, status: "ACTIVE" } };
       }
 
+      if (roleFilter && ["ADMIN", "LEAD", "SUPPORTER"].includes(roleFilter)) {
+        where.accountAccesses = {
+          some: {
+            isActive: true,
+            user: { userRoles: { some: { roleId: roleFilter } } },
+          },
+        };
+      }
+
       const [total, supporters] = await Promise.all([
         prisma.supporter.count({ where }),
         prisma.supporter.findMany({
@@ -192,6 +203,7 @@ export async function adminCoreRoutes(app: FastifyInstance) {
                     email: true,
                     isActive: true,
                     lastLoginAt: true,
+                    userRoles: { select: { roleId: true } },
                     phoneAssociations: {
                       where: { isActive: true },
                       select: { phoneE164: true, isPrimary: true },
@@ -330,6 +342,67 @@ export async function adminCoreRoutes(app: FastifyInstance) {
         success: false,
         error: "Failed to load audit logs: " + error.message,
       });
+    }
+  });
+
+  // POST /api/admin/interests (B11: Add Category in Seva Disciplines)
+  app.post("/api/admin/interests", async (request, reply) => {
+    try {
+      const session = getCurrentSession(request);
+      if (!session) {
+        return reply.code(401).send({ success: false, error: "Authentication required" });
+      }
+
+      const user = await prisma.userAccount.findUnique({
+        where: { id: session.userId, isActive: true },
+        include: { userRoles: true },
+      });
+      const roles = user?.userRoles.map((r) => r.roleId) || [];
+      if (!roles.includes("ADMIN")) {
+        return reply.code(403).send({ success: false, error: "Access denied. Requires ADMIN role." });
+      }
+
+      const body = (request.body || {}) as { displayName?: string; description?: string; sortOrder?: number };
+      const displayName = (body.displayName || "").trim();
+      if (!displayName) {
+        return reply.code(400).send({ success: false, error: "Category displayName is required." });
+      }
+
+      const slugId = displayName
+        .toUpperCase()
+        .replace(/[^A-Z0-9]+/g, "_")
+        .replace(/^_+|_+$/g, "")
+        .slice(0, 60);
+
+      const existing = await prisma.interestCategory.findUnique({ where: { id: slugId } });
+      if (existing) {
+        return reply.code(409).send({ success: false, error: `Category '${slugId}' already exists.` });
+      }
+
+      const maxOrder = await prisma.interestCategory.aggregate({ _max: { sortOrder: true } });
+      const category = await prisma.interestCategory.create({
+        data: {
+          id: slugId,
+          displayName,
+          description: body.description?.trim() || null,
+          sortOrder: body.sortOrder ?? (maxOrder._max.sortOrder || 0) + 1,
+          isActive: true,
+        },
+      });
+
+      await recordAuditLog({
+        actorUserId: session.userId,
+        action: "INTEREST_CATEGORY_CREATED",
+        targetEntity: "interest_categories",
+        targetId: category.id,
+        clientIp: getClientIp(request),
+        sanitizedDiff: { id: category.id, displayName: category.displayName },
+      });
+
+      return reply.code(201).send({ success: true, category });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to create category";
+      return reply.code(500).send({ success: false, error: msg });
     }
   });
 }

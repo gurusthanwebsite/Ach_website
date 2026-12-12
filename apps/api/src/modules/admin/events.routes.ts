@@ -641,7 +641,7 @@ export async function adminEventRoutes(app: FastifyInstance) {
         },
         include: {
           event: { select: { id: true, title: true } },
-          assignedLeader: { select: { id: true, supporter: { select: { displayName: true } } } },
+          assignedLeader: { select: { id: true, supporterId: true, supporter: { select: { displayName: true } } } },
           assignedVolunteer: { select: { id: true, volunteerName: true } },
         },
       });
@@ -659,6 +659,23 @@ export async function adminEventRoutes(app: FastifyInstance) {
           assignedVolunteerId: task.assignedVolunteerId,
         },
       });
+
+      if (task.assignedLeader?.supporterId) {
+        const leaderAcct = await prisma.accountSupporterAccess.findFirst({
+          where: { supporterId: task.assignedLeader.supporterId, accessType: "PRIMARY_OWNER", isActive: true },
+          select: { userAccountId: true },
+        });
+        if (leaderAcct) {
+          await prisma.notification.create({
+            data: {
+              userId: leaderAcct.userAccountId,
+              type: "SEVA_TASK",
+              title: "New Seva Task Assigned",
+              body: `Task "${task.title}" (${task.sevaCategory}) has been assigned to you.`,
+            },
+          });
+        }
+      }
 
       return reply.code(201).send({ success: true, task: sanitizeBigInt(task) });
     } catch (err: unknown) {

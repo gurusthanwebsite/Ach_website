@@ -72,7 +72,17 @@ export async function leaderRoutes(app: FastifyInstance) {
           where: { supporterId },
           include: {
             supporter: {
-              select: { id: true, displayName: true, contactPhoneE164: true, city: true },
+              select: {
+                id: true,
+                displayName: true,
+                contactPhoneE164: true,
+                city: true,
+                stateProvince: true,
+                interests: {
+                  where: { status: "ACTIVE" },
+                  select: { interestId: true, category: { select: { id: true, displayName: true } } },
+                },
+              },
             },
             parentLeader: {
               select: {
@@ -244,6 +254,26 @@ export async function leaderRoutes(app: FastifyInstance) {
         }
       }
 
+      if (!leaderNode.referralCode) {
+        const generatedCode = `GL-${leaderNode.id.slice(0, 8).toUpperCase()}`;
+        await prisma.leaderNetworkNode.update({
+          where: { id: leaderNode.id },
+          data: { referralCode: generatedCode },
+        });
+        leaderNode.referralCode = generatedCode;
+      }
+
+      const [notifications, unreadNotificationsCount] = await Promise.all([
+        prisma.notification.findMany({
+          where: { userId: user.id },
+          orderBy: { createdAt: "desc" },
+          take: 30,
+        }),
+        prisma.notification.count({
+          where: { userId: user.id, isRead: false },
+        }),
+      ]);
+
       return reply.send(
         sanitizeBigInt({
           success: true,
@@ -252,9 +282,12 @@ export async function leaderRoutes(app: FastifyInstance) {
             leadershipLevel: leaderNode.leadershipLevel,
             status: leaderNode.status,
             approvedAt: leaderNode.approvedAt,
+            referralCode: leaderNode.referralCode,
             supporter: leaderNode.supporter,
             parentLeader: leaderNode.parentLeader,
           },
+          notifications,
+          unreadNotificationsCount,
           metrics: {
             directChildLeadersCount: directChildLeaderIds.length,
             totalSubtreeLeadersCount: subtreeLeaderIds.length - 1,
@@ -455,6 +488,98 @@ export async function leaderRoutes(app: FastifyInstance) {
       );
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to assign supporter";
+      return reply.code(500).send({ success: false, error: msg });
+    }
+  });
+
+  // POST /api/leader/supporters/:relationshipId/unassign
+  app.post("/api/leader/supporters/:relationshipId/unassign", async (request, reply) => {
+    try {
+      const session = getCurrentSession(request);
+      if (!session) {
+        return reply.code(401).send({ success: false, error: "Authentication required" });
+      }
+
+      const ctx = await resolveLeaderContext(session.userId);
+      if ("error" in ctx) {
+        return reply.code(ctx.status || 403).send({ success: false, error: ctx.error });
+      }
+
+      const { relationshipId } = request.params as { relationshipId: string };
+      const rel = await prisma.supporterLeaderRelationship.findUnique({
+        where: { id: relationshipId },
+        include: { supporter: { select: { displayName: true } } },
+      });
+
+      if (!rel || rel.status !== "ACTIVE") {
+        return reply.code(404).send({ success: false, error: "Active supporter relationship not found." });
+      }
+
+      if (!ctx.isAdmin) {
+        const subtreeIds = ctx.leaderNode ? await getSubtreeLeaderIds(ctx.leaderNode.id, true) : [];
+        if (!subtreeIds.includes(rel.leaderNodeId)) {
+          return reply.code(403).send({ success: false, error: "You can only unassign supporters in your leadership tree." });
+        }
+      }
+
+      const updated = await prisma.supporterLeaderRelationship.update({
+        where: { id: relationshipId },
+        data: {
+          status: "INACTIVE",
+          isPrimary: false,
+          concludedAt: new Date(),
+        },
+      });
+
+      await recordAuditLog({
+        actorUserId: session.userId,
+        action: "SUPPORTER_LEADER_UNASSIGNED",
+        targetEntity: "supporter_leader_relationships",
+        targetId: relationshipId,
+        sanitizedDiff: {
+          supporterId: rel.supporterId,
+          supporterName: rel.supporter.displayName,
+          leaderNodeId: rel.leaderNodeId,
+        },
+      });
+
+      return reply.send(
+        sanitizeBigInt({
+          success: true,
+          message: `${rel.supporter.displayName} has been unassigned.`,
+          relationship: updated,
+        })
+      );
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to unassign supporter";
+      return reply.code(500).send({ success: false, error: msg });
+    }
+  });
+
+  // PATCH /api/leader/notifications/read
+  app.patch("/api/leader/notifications/read", async (request, reply) => {
+    try {
+      const session = getCurrentSession(request);
+      if (!session) {
+        return reply.code(401).send({ success: false, error: "Authentication required" });
+      }
+
+      const body = (request.body || {}) as { notificationId?: string };
+      if (body.notificationId) {
+        await prisma.notification.updateMany({
+          where: { id: body.notificationId, userId: session.userId },
+          data: { isRead: true },
+        });
+      } else {
+        await prisma.notification.updateMany({
+          where: { userId: session.userId, isRead: false },
+          data: { isRead: true },
+        });
+      }
+
+      return reply.send({ success: true });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to mark notifications read";
       return reply.code(500).send({ success: false, error: msg });
     }
   });

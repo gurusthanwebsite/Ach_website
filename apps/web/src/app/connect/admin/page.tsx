@@ -51,7 +51,11 @@ import {
   Share2,
   Copy,
   Building,
-  Coins
+  Coins,
+  Plus,
+  Wallet,
+  Scale,
+  Activity,
 } from "lucide-react";
 import { formatINR, formatPaisaINR } from "@gurusthan/shared";
 import { EventsManagementSection } from "@/components/admin/EventsManagementSection";
@@ -299,7 +303,17 @@ interface DonorClaimItem {
   };
 }
 
-type TabType = "overview" | "devotees" | "network" | "donations" | "events" | "seva" | "audit";
+type TabType =
+  | "overview"
+  | "devotees"
+  | "network"
+  | "donations"
+  | "expenses"
+  | "reconciliation"
+  | "events"
+  | "seva"
+  | "audit"
+  | "sessions";
 
 export default function StandaloneAdminDashboard() {
   const router = useRouter();
@@ -360,6 +374,7 @@ export default function StandaloneAdminDashboard() {
   // Status form state
   const [statusTargetStatus, setStatusTargetStatus] = useState<"ACTIVE" | "SUSPENDED" | "RETIRED">("ACTIVE");
   const [statusReason, setStatusReason] = useState("");
+  const [statusConfirmOpen, setStatusConfirmOpen] = useState(false);
 
   // Assign Devotee form state
   const [assignTargetSupporterId, setAssignTargetSupporterId] = useState("");
@@ -370,6 +385,97 @@ export default function StandaloneAdminDashboard() {
   // Devotee Search & Filter
   const [search, setSearch] = useState("");
   const [selectedInterest, setSelectedInterest] = useState("");
+  const [roleFilter, setRoleFilter] = useState("");
+
+  // B11 Add Seva Category
+  const [addCategoryModalOpen, setAddCategoryModalOpen] = useState(false);
+  const [newCatName, setNewCatName] = useState("");
+  const [newCatDesc, setNewCatDesc] = useState("");
+
+  // B13 Dynamic causes for Offline Offering
+  const [interestCauses, setInterestCauses] = useState<{ id: string; displayName: string }[]>([]);
+
+  // B14 Expense Ledger
+  const [expenses, setExpenses] = useState<
+    {
+      id: string;
+      title: string;
+      category: string;
+      amountPaise: number;
+      expenseDate: string;
+      paidTo: string | null;
+      paymentMethod: string | null;
+      reference: string | null;
+      billUrl: string | null;
+      notes: string | null;
+      status: "PENDING" | "APPROVED" | "REJECTED";
+    }[]
+  >([]);
+  const [expenseSummary, setExpenseSummary] = useState({ totalApprovedPaise: 0, totalPendingPaise: 0, totalRejectedPaise: 0 });
+  const [addExpenseModalOpen, setAddExpenseModalOpen] = useState(false);
+  const [expTitle, setExpTitle] = useState("");
+  const [expCategory, setExpCategory] = useState("ANNADANAM");
+  const [expAmountRupees, setExpAmountRupees] = useState("");
+  const [expDate, setExpDate] = useState("");
+  const [expPaidTo, setExpPaidTo] = useState("");
+  const [expMethod, setExpMethod] = useState("BANK_TRANSFER");
+  const [expRef, setExpRef] = useState("");
+  const [expBillUrl, setExpBillUrl] = useState("");
+  const [expNotes, setExpNotes] = useState("");
+
+  // B15 Reconciliation
+  const [reconciliation, setReconciliation] = useState<{
+    grossDonationsPaise: number;
+    donationsCount: number;
+    totalRefundsPaise: number;
+    refundsCount: number;
+    netDonationsPaise: number;
+    approvedExpensesPaise: number;
+    approvedExpensesCount: number;
+    pendingExpensesPaise: number;
+    pendingExpensesCount: number;
+    netBalancePaise: number;
+  } | null>(null);
+
+  // B17 Sessions & Login Attempts
+  const [sessionsList, setSessionsList] = useState<
+    {
+      id: string;
+      userId: string;
+      userEmail: string | null;
+      userPhone: string | null;
+      roles: string[];
+      ipAddress: string | null;
+      userAgent: string | null;
+      expiresAt: string;
+      revokedAt: string | null;
+      createdAt: string;
+      isActive: boolean;
+    }[]
+  >([]);
+  const [loginAttempts, setLoginAttempts] = useState<
+    {
+      id: string;
+      identifier: string;
+      authType: string;
+      success: boolean;
+      ipAddress: string | null;
+      failureReason: string | null;
+      createdAt: string;
+    }[]
+  >([]);
+  const [currentSessionId, setCurrentSessionId] = useState<string | null>(null);
+
+  // B18 Admin Forgot Password
+  const [forgotMode, setForgotMode] = useState(false);
+  const [forgotStep, setForgotStep] = useState<"email" | "reset">("email");
+  const [forgotEmail, setForgotEmail] = useState("");
+  const [forgotFlowId, setForgotFlowId] = useState("");
+  const [forgotChallengeId, setForgotChallengeId] = useState("");
+  const [forgotOtp, setForgotOtp] = useState("");
+  const [forgotNewPass, setForgotNewPass] = useState("");
+  const [forgotDevOtp, setForgotDevOtp] = useState<string | null>(null);
+  const [forgotMsg, setForgotMsg] = useState<string | null>(null);
   const [inspectingDevotee, setInspectingDevotee] = useState<SupporterItem | null>(null);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
@@ -446,14 +552,16 @@ export default function StandaloneAdminDashboard() {
       setAdminRoles(roles);
 
       // Fetch Metrics
-      const statsRes = await fetch("/api/admin/stats");
+      const statsRes = await fetch("/api/admin/stats", { cache: "no-store" });
       const statsData = await statsRes.json();
       if (statsData.success) {
         setStats(statsData.metrics);
       }
 
       // Fetch Devotee Directory
-      const suppRes = await fetch("/api/admin/supporters?limit=100");
+      let suppUrl = "/api/admin/supporters?limit=100";
+      if (roleFilter) suppUrl += `&role=${encodeURIComponent(roleFilter)}`;
+      const suppRes = await fetch(suppUrl, { cache: "no-store" });
       const suppData = await suppRes.json();
       if (suppData.success) {
         setSupporters(suppData.supporters || []);
@@ -461,8 +569,8 @@ export default function StandaloneAdminDashboard() {
 
       // Fetch Leadership Data (Flat & Tree)
       const [leadersRes, treeRes] = await Promise.all([
-        fetch("/api/admin/leaders"),
-        fetch("/api/admin/leaders?tree=true"),
+        fetch("/api/admin/leaders", { cache: "no-store" }),
+        fetch("/api/admin/leaders?tree=true", { cache: "no-store" }),
       ]);
       const leadersData = await leadersRes.json();
       const treeData = await treeRes.json();
@@ -517,6 +625,35 @@ export default function StandaloneAdminDashboard() {
         setDonorClaims(claimsData.claims || []);
       }
 
+      // Fetch Interests, Expenses, Reconciliation & Security Sessions
+      const [intRes, expRes, recRes, secRes] = await Promise.all([
+        fetch("/api/interests", { cache: "no-store" }),
+        fetch("/api/admin/expenses", { cache: "no-store" }),
+        fetch("/api/admin/reconciliation", { cache: "no-store" }),
+        fetch("/api/admin/security/sessions", { cache: "no-store" }),
+      ]);
+      const [intData, expData, recData, secData] = await Promise.all([
+        intRes.json(),
+        expRes.json(),
+        recRes.json(),
+        secRes.json(),
+      ]);
+      if (intData.success && Array.isArray(intData.categories)) {
+        setInterestCauses(intData.categories);
+      }
+      if (expData.success) {
+        setExpenses(expData.expenses || []);
+        if (expData.summary) setExpenseSummary(expData.summary);
+      }
+      if (recData.success && recData.reconciliation) {
+        setReconciliation(recData.reconciliation);
+      }
+      if (secData.success) {
+        setSessionsList(secData.sessions || []);
+        setLoginAttempts(secData.loginAttempts || []);
+        setCurrentSessionId(secData.currentSessionId || null);
+      }
+
       setError(null);
     } catch {
       setError("Failed to connect to Gurusthan administrative database.");
@@ -524,7 +661,7 @@ export default function StandaloneAdminDashboard() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [auditSearch, selectedActionFilter, donationsSearch, donationsPurposeFilter, donationsStatusFilter]);
+  }, [auditSearch, selectedActionFilter, donationsSearch, donationsPurposeFilter, donationsStatusFilter, roleFilter]);
 
   useEffect(() => {
     loadDashboardData();
@@ -619,8 +756,9 @@ export default function StandaloneAdminDashboard() {
       }
 
       setStatusModalLeader(null);
+      setStatusConfirmOpen(false);
       setStatusReason("");
-      loadDashboardData();
+      await loadDashboardData();
     } catch {
       setActionError("Network error during status change.");
     } finally {
@@ -966,6 +1104,171 @@ export default function StandaloneAdminDashboard() {
     document.body.removeChild(link);
   };
 
+  // B11: Add Seva Category
+  const handleAddCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCatName.trim()) return;
+    try {
+      setActionLoading(true);
+      setActionError(null);
+      const res = await fetch("/api/admin/interests", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ displayName: newCatName.trim(), description: newCatDesc.trim() || undefined }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setActionError(data.error || "Failed to add category.");
+        return;
+      }
+      setAddCategoryModalOpen(false);
+      setNewCatName("");
+      setNewCatDesc("");
+      await loadDashboardData();
+    } catch {
+      setActionError("Network error while creating category.");
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  // B14: Create Expense (paise integer)
+  const handleCreateExpense = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const rupees = parseFloat(expAmountRupees);
+    if (!expTitle.trim() || isNaN(rupees) || rupees <= 0) {
+      setActionError("Valid title and positive amount are required.");
+      return;
+    }
+    const amountPaise = Math.round(rupees * 100);
+    try {
+      setActionLoading(true);
+      setActionError(null);
+      const res = await fetch("/api/admin/expenses", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: expTitle.trim(),
+          category: expCategory,
+          amountPaise,
+          expenseDate: expDate || undefined,
+          paidTo: expPaidTo.trim() || undefined,
+          paymentMethod: expMethod,
+          reference: expRef.trim() || undefined,
+          billUrl: expBillUrl.trim() || undefined,
+          notes: expNotes.trim() || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setActionError(data.error || "Failed to record expense.");
+        return;
+      }
+      setAddExpenseModalOpen(false);
+      setExpTitle("");
+      setExpAmountRupees("");
+      setExpDate("");
+      setExpPaidTo("");
+      setExpRef("");
+      setExpBillUrl("");
+      setExpNotes("");
+      await loadDashboardData();
+    } catch {
+      setActionError("Network error while recording expense.");
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleExpenseDecision = async (id: string, status: "APPROVED" | "REJECTED") => {
+    try {
+      setActionLoading(true);
+      const res = await fetch(`/api/admin/expenses/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      if (res.ok) await loadDashboardData();
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  // B17: Revoke Session
+  const handleRevokeSession = async (sessionId: string) => {
+    try {
+      setActionLoading(true);
+      const res = await fetch(`/api/admin/security/sessions/${sessionId}/revoke`, { method: "POST" });
+      if (res.ok) await loadDashboardData();
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  // B18: Admin Forgot Password
+  const handleForgotRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginLoading(true);
+    setLoginError(null);
+    setForgotMsg(null);
+    try {
+      const res = await fetch("/api/auth/admin/forgot-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: forgotEmail.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setLoginError(data.error || "Failed to initiate password reset.");
+        return;
+      }
+      setForgotFlowId(data.sessionFlowId || "");
+      setForgotChallengeId(data.challengeId || "");
+      setForgotDevOtp(data.devOtp || null);
+      setForgotStep("reset");
+      setForgotMsg(data.message);
+    } catch {
+      setLoginError("Network error during password reset request.");
+    } finally {
+      setLoginLoading(false);
+    }
+  };
+
+  const handleResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginLoading(true);
+    setLoginError(null);
+    setForgotMsg(null);
+    try {
+      const res = await fetch("/api/auth/admin/reset-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: forgotEmail.trim(),
+          sessionFlowId: forgotFlowId,
+          challengeId: forgotChallengeId,
+          otpCode: forgotOtp.trim(),
+          newPassword: forgotNewPass,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setLoginError(data.error || "Password reset failed.");
+        return;
+      }
+      setForgotMode(false);
+      setForgotStep("email");
+      setForgotOtp("");
+      setForgotNewPass("");
+      setForgotDevOtp(null);
+      setForgotMsg("Password updated. Please sign in with your new password.");
+    } catch {
+      setLoginError("Network error during password reset.");
+    } finally {
+      setLoginLoading(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="min-h-screen bg-[#FBF8F3] flex items-center justify-center text-[#231812]">
@@ -1047,46 +1350,159 @@ export default function StandaloneAdminDashboard() {
           </div>
 
           {isUnauth ? (
-            <form onSubmit={handleAdminLoginSubmit} className="space-y-4 font-sans text-left">
-              {loginError && (
-                <div className="p-3 rounded bg-red-50 border border-red-200 text-xs text-red-800">
-                  {loginError}
+            forgotMode ? (
+              forgotStep === "email" ? (
+                <form onSubmit={handleForgotRequest} className="space-y-4 font-sans text-left">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-[#231812]">Reset Administrator Password</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForgotMode(false);
+                        setLoginError(null);
+                      }}
+                      className="text-[11px] text-[#947228] hover:underline"
+                    >
+                      Back to Sign In
+                    </button>
+                  </div>
+                  {loginError && (
+                    <div className="p-3 rounded bg-red-50 border border-red-200 text-xs text-red-800">{loginError}</div>
+                  )}
+                  <div>
+                    <label className="block text-[11px] uppercase tracking-wider font-semibold text-[#5A4B41] mb-1.5">
+                      Administrator Email
+                    </label>
+                    <input
+                      type="email"
+                      required
+                      value={forgotEmail}
+                      onChange={(e) => setForgotEmail(e.target.value)}
+                      placeholder="admin@gurusthan.org"
+                      className="w-full px-3.5 py-2.5 rounded border border-[#DFD3C3] bg-[#FAF7F2] text-sm text-[#231812] focus:outline-none focus:ring-2 focus:ring-[#C5A15A]"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={loginLoading}
+                    className="w-full py-2.5 px-4 rounded bg-[#231812] text-[#FBF8F3] text-xs uppercase tracking-widest font-semibold hover:bg-[#3D2C22] transition disabled:opacity-50"
+                  >
+                    {loginLoading ? "Sending Code..." : "Send Reset Verification Code"}
+                  </button>
+                </form>
+              ) : (
+                <form onSubmit={handleResetPassword} className="space-y-4 font-sans text-left">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-[#231812]">Enter Verification Code</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForgotMode(false);
+                        setForgotStep("email");
+                      }}
+                      className="text-[11px] text-[#947228] hover:underline"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                  {loginError && (
+                    <div className="p-3 rounded bg-red-50 border border-red-200 text-xs text-red-800">{loginError}</div>
+                  )}
+                  {forgotMsg && <p className="text-xs text-emerald-700 bg-emerald-50 p-2.5 rounded border border-emerald-200">{forgotMsg}</p>}
+                  {forgotDevOtp && (
+                    <div className="p-2.5 rounded bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 font-mono flex items-center justify-between">
+                      <span>Dev Code: <strong>{forgotDevOtp}</strong></span>
+                      <button
+                        type="button"
+                        onClick={() => setForgotOtp(forgotDevOtp)}
+                        className="px-2 py-0.5 rounded bg-emerald-700 text-white text-[10px] font-sans font-semibold"
+                      >
+                        Auto-Fill
+                      </button>
+                    </div>
+                  )}
+                  <input
+                    type="text"
+                    required
+                    value={forgotOtp}
+                    onChange={(e) => setForgotOtp(e.target.value)}
+                    placeholder="6-digit reset code"
+                    className="w-full px-3.5 py-2.5 rounded border border-[#DFD3C3] bg-[#FAF7F2] text-sm font-mono text-center tracking-widest"
+                  />
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    value={forgotNewPass}
+                    onChange={(e) => setForgotNewPass(e.target.value)}
+                    placeholder="New password (min 8 chars)"
+                    className="w-full px-3.5 py-2.5 rounded border border-[#DFD3C3] bg-[#FAF7F2] text-sm"
+                  />
+                  <button
+                    type="submit"
+                    disabled={loginLoading}
+                    className="w-full py-2.5 px-4 rounded bg-[#231812] text-[#FBF8F3] text-xs uppercase tracking-widest font-semibold hover:bg-[#3D2C22] transition disabled:opacity-50"
+                  >
+                    {loginLoading ? "Resetting..." : "Update Administrator Password"}
+                  </button>
+                </form>
+              )
+            ) : (
+              <form onSubmit={handleAdminLoginSubmit} className="space-y-4 font-sans text-left">
+                {loginError && (
+                  <div className="p-3 rounded bg-red-50 border border-red-200 text-xs text-red-800">
+                    {loginError}
+                  </div>
+                )}
+                {forgotMsg && <p className="text-xs text-emerald-700 bg-emerald-50 p-2.5 rounded border border-emerald-200">{forgotMsg}</p>}
+                <div>
+                  <label className="block text-[11px] uppercase tracking-wider font-semibold text-[#5A4B41] mb-1.5">
+                    Administrator Email
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={loginEmail}
+                    onChange={(e) => setLoginEmail(e.target.value)}
+                    placeholder="admin@gurusthan.org"
+                    className="w-full px-3.5 py-2.5 rounded border border-[#DFD3C3] bg-[#FAF7F2] text-sm text-[#231812] focus:outline-none focus:ring-2 focus:ring-[#C5A15A]"
+                  />
                 </div>
-              )}
-              <div>
-                <label className="block text-[11px] uppercase tracking-wider font-semibold text-[#5A4B41] mb-1.5">
-                  Administrator Email
-                </label>
-                <input
-                  type="email"
-                  required
-                  value={loginEmail}
-                  onChange={(e) => setLoginEmail(e.target.value)}
-                  placeholder="admin@gurusthan.org"
-                  className="w-full px-3.5 py-2.5 rounded border border-[#DFD3C3] bg-[#FAF7F2] text-sm text-[#231812] focus:outline-none focus:ring-2 focus:ring-[#C5A15A]"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] uppercase tracking-wider font-semibold text-[#5A4B41] mb-1.5">
-                  Password
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={loginPassword}
-                  onChange={(e) => setLoginPassword(e.target.value)}
-                  placeholder="Enter administrator password"
-                  className="w-full px-3.5 py-2.5 rounded border border-[#DFD3C3] bg-[#FAF7F2] text-sm text-[#231812] focus:outline-none focus:ring-2 focus:ring-[#C5A15A]"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={loginLoading}
-                className="w-full py-2.5 px-4 rounded bg-[#231812] text-[#FBF8F3] text-xs uppercase tracking-widest font-semibold hover:bg-[#3D2C22] transition shadow-sm disabled:opacity-50"
-              >
-                {loginLoading ? "Verifying..." : "Sign In to Admin Portal"}
-              </button>
-            </form>
+                <div>
+                  <div className="flex items-center justify-between mb-1.5">
+                    <label className="block text-[11px] uppercase tracking-wider font-semibold text-[#5A4B41]">
+                      Password
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForgotMode(true);
+                        setForgotEmail(loginEmail);
+                        setLoginError(null);
+                      }}
+                      className="text-[11px] text-[#947228] hover:underline font-medium"
+                    >
+                      Forgot password?
+                    </button>
+                  </div>
+                  <input
+                    type="password"
+                    required
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
+                    placeholder="Enter administrator password"
+                    className="w-full px-3.5 py-2.5 rounded border border-[#DFD3C3] bg-[#FAF7F2] text-sm text-[#231812] focus:outline-none focus:ring-2 focus:ring-[#C5A15A]"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={loginLoading}
+                  className="w-full py-2.5 px-4 rounded bg-[#231812] text-[#FBF8F3] text-xs uppercase tracking-widest font-semibold hover:bg-[#3D2C22] transition shadow-sm disabled:opacity-50"
+                >
+                  {loginLoading ? "Verifying..." : "Sign In to Admin Portal"}
+                </button>
+              </form>
+            )
           ) : (
             <div className="pt-2 flex flex-col gap-3 font-sans text-center">
               <button
@@ -1230,7 +1646,14 @@ export default function StandaloneAdminDashboard() {
             <button
               onClick={() => {
                 setStatusModalLeader(node);
-                setStatusTargetStatus(node.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE");
+                setStatusTargetStatus(
+                  (node.status === "SUSPENDED" || node.status === "RETIRED" ? node.status : "ACTIVE") as
+                    | "ACTIVE"
+                    | "SUSPENDED"
+                    | "RETIRED"
+                );
+                setStatusConfirmOpen(false);
+                setStatusReason("");
                 setActionError(null);
               }}
               className="px-2.5 py-1.5 rounded bg-[#FAF7F2] border border-[#DFD3C3] text-[11px] font-semibold text-[#231812] hover:bg-[#231812] hover:text-[#FBF8F3] transition"
@@ -1464,6 +1887,63 @@ export default function StandaloneAdminDashboard() {
               </div>
               <span className="w-2 h-2 rounded-full bg-emerald-500" />
             </button>
+
+            <button
+              onClick={() => {
+                setActiveTab("expenses");
+                setMobileSidebarOpen(false);
+              }}
+              className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded text-left text-[11px] font-sans tracking-wide uppercase transition-all ${
+                activeTab === "expenses"
+                  ? "bg-[#F3EDE2] text-[#231812] font-semibold border-l-2 border-[#C5A15A] shadow-xs"
+                  : "text-[#5A4B41] hover:bg-[#FAF7F2] hover:text-[#231812]"
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Wallet className="w-4 h-4 text-[#947228] shrink-0" />
+                <span className="whitespace-nowrap">Expense Ledger</span>
+              </div>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#EAE2D5] text-[#5C4518] font-mono font-medium">
+                {expenses.length}
+              </span>
+            </button>
+
+            <button
+              onClick={() => {
+                setActiveTab("reconciliation");
+                setMobileSidebarOpen(false);
+              }}
+              className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded text-left text-[11px] font-sans tracking-wide uppercase transition-all ${
+                activeTab === "reconciliation"
+                  ? "bg-[#F3EDE2] text-[#231812] font-semibold border-l-2 border-[#C5A15A] shadow-xs"
+                  : "text-[#5A4B41] hover:bg-[#FAF7F2] hover:text-[#231812]"
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Scale className="w-4 h-4 text-[#947228] shrink-0" />
+                <span className="whitespace-nowrap">Reconciliation</span>
+              </div>
+            </button>
+
+            <button
+              onClick={() => {
+                setActiveTab("sessions");
+                setMobileSidebarOpen(false);
+              }}
+              className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded text-left text-[11px] font-sans tracking-wide uppercase transition-all ${
+                activeTab === "sessions"
+                  ? "bg-[#F3EDE2] text-[#231812] font-semibold border-l-2 border-[#C5A15A] shadow-xs"
+                  : "text-[#5A4B41] hover:bg-[#FAF7F2] hover:text-[#231812]"
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Activity className="w-4 h-4 text-[#947228] shrink-0" />
+                <span className="whitespace-nowrap">Sessions & Logins</span>
+              </div>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#EAE2D5] text-[#5C4518] font-mono font-medium">
+                {sessionsList.filter((s) => s.isActive).length}
+              </span>
+            </button>
           </nav>
         </div>
 
@@ -1544,6 +2024,9 @@ export default function StandaloneAdminDashboard() {
                 {activeTab === "events" && "Events, Gatherings & Seva Coordination"}
                 {activeTab === "seva" && "Seva & Spiritual Disciplines Matrix"}
                 {activeTab === "audit" && "Cryptographic Audit Ledger"}
+                {activeTab === "expenses" && "Sanctuary Expense Ledger"}
+                {activeTab === "reconciliation" && "Treasury Reconciliation"}
+                {activeTab === "sessions" && "Active Sessions & Login Attempts"}
               </h1>
             </div>
           </div>
@@ -1842,12 +2325,22 @@ export default function StandaloneAdminDashboard() {
                   />
                 </div>
 
-                <div className="flex items-center gap-3 w-full sm:w-auto">
+                <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
                   <Filter className="w-4 h-4 text-[#947228] shrink-0" />
+                  <select
+                    value={roleFilter}
+                    onChange={(e) => setRoleFilter(e.target.value)}
+                    className="px-3.5 py-2.5 rounded bg-[#FAF7F2] border border-[#DFD3C3] text-xs text-[#231812] focus:border-[#C5A15A] focus:outline-none font-sans w-full sm:w-40"
+                  >
+                    <option value="">All Roles</option>
+                    <option value="ADMIN">Admin</option>
+                    <option value="LEAD">Leader</option>
+                    <option value="SUPPORTER">Supporter</option>
+                  </select>
                   <select
                     value={selectedInterest}
                     onChange={(e) => setSelectedInterest(e.target.value)}
-                    className="px-3.5 py-2.5 rounded bg-[#FAF7F2] border border-[#DFD3C3] text-xs text-[#231812] focus:border-[#C5A15A] focus:outline-none font-sans w-full sm:w-56"
+                    className="px-3.5 py-2.5 rounded bg-[#FAF7F2] border border-[#DFD3C3] text-xs text-[#231812] focus:border-[#C5A15A] focus:outline-none font-sans w-full sm:w-52"
                   >
                     <option value="">All Seva Offerings</option>
                     {stats?.interestStats.map((c) => (
@@ -2216,8 +2709,21 @@ export default function StandaloneAdminDashboard() {
                     The 6 foundational seva offerings established for ARC Gurusthan Arunachalam
                   </p>
                 </div>
-                <div className="text-xs font-sans text-[#947228] font-semibold bg-[#FAF7F2] border border-[#E5DECF] px-3 py-1.5 rounded">
-                  Total Seva Enrollments: {stats?.totalActiveInterests || stats?.totalSupporters || 0}
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="text-xs font-sans text-[#947228] font-semibold bg-[#FAF7F2] border border-[#E5DECF] px-3 py-1.5 rounded">
+                    Total Seva Enrollments: {stats?.totalActiveInterests || stats?.totalSupporters || 0}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddCategoryModalOpen(true);
+                      setActionError(null);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded bg-[#231812] text-[#FBF8F3] text-xs font-semibold hover:bg-[#3D2C22] transition"
+                  >
+                    <Plus className="w-3.5 h-3.5 text-[#C5A15A]" />
+                    <span>Add Category</span>
+                  </button>
                 </div>
               </div>
 
@@ -2929,8 +3435,335 @@ export default function StandaloneAdminDashboard() {
               </div>
             </div>
           )}
+
+          {/* TAB: EXPENSE LEDGER (B14) */}
+          {activeTab === "expenses" && (
+            <div className="space-y-6 animate-fade-in">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#E5DFD3] pb-4">
+                <div>
+                  <h2 className="text-lg font-serif text-[#231812] font-semibold">Sanctuary Expense Ledger</h2>
+                  <p className="text-xs text-[#735D4F]">Record operational & seva expenses (stored in integer paise) with bill URLs and approvals</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddExpenseModalOpen(true);
+                    setActionError(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded bg-[#231812] text-[#FBF8F3] text-xs font-semibold uppercase tracking-wider hover:bg-[#3D2C22] transition self-start"
+                >
+                  <Plus className="w-3.5 h-3.5 text-[#C5A15A]" />
+                  <span>Add Expense</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="p-5 rounded-lg bg-white border border-[#E5DFD3] shadow-sacred">
+                  <span className="text-[10px] uppercase tracking-widest text-[#735D4F] font-semibold block">Approved Expenses</span>
+                  <span className="text-2xl font-serif font-bold text-[#231812] mt-1 block">{formatPaisaINR(expenseSummary.totalApprovedPaise)}</span>
+                </div>
+                <div className="p-5 rounded-lg bg-white border border-[#E5DFD3] shadow-sacred">
+                  <span className="text-[10px] uppercase tracking-widest text-[#735D4F] font-semibold block">Pending Approval</span>
+                  <span className="text-2xl font-serif font-bold text-[#947228] mt-1 block">{formatPaisaINR(expenseSummary.totalPendingPaise)}</span>
+                </div>
+                <div className="p-5 rounded-lg bg-white border border-[#E5DFD3] shadow-sacred">
+                  <span className="text-[10px] uppercase tracking-widest text-[#735D4F] font-semibold block">Rejected</span>
+                  <span className="text-2xl font-serif font-bold text-red-700 mt-1 block">{formatPaisaINR(expenseSummary.totalRejectedPaise)}</span>
+                </div>
+              </div>
+
+              <div className="bg-white border border-[#E5DFD3] rounded-lg shadow-sacred overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-[#FAF7F2] border-b border-[#E5DFD3] text-[10px] uppercase tracking-wider text-[#735D4F] font-bold">
+                        <th className="py-3.5 px-4">Date</th>
+                        <th className="py-3.5 px-4">Title & Paid To</th>
+                        <th className="py-3.5 px-4">Category</th>
+                        <th className="py-3.5 px-4">Amount</th>
+                        <th className="py-3.5 px-4">Bill</th>
+                        <th className="py-3.5 px-4">Status</th>
+                        <th className="py-3.5 px-4 text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#EAE4D9]">
+                      {expenses.length === 0 ? (
+                        <tr>
+                          <td colSpan={7} className="py-10 text-center text-[#735D4F]">No expenses recorded yet.</td>
+                        </tr>
+                      ) : (
+                        expenses.map((exp) => (
+                          <tr key={exp.id} className="hover:bg-[#FAF7F2]/80">
+                            <td className="py-3 px-4 font-mono text-[11px] text-[#735D4F]">
+                              {new Date(exp.expenseDate).toLocaleDateString("en-IN")}
+                            </td>
+                            <td className="py-3 px-4">
+                              <div className="font-semibold text-[#231812]">{exp.title}</div>
+                              {exp.paidTo && <div className="text-[11px] text-[#735D4F]">To: {exp.paidTo}</div>}
+                            </td>
+                            <td className="py-3 px-4 font-mono text-[11px]">{exp.category}</td>
+                            <td className="py-3 px-4 font-mono font-semibold text-[#231812]">{formatPaisaINR(exp.amountPaise)}</td>
+                            <td className="py-3 px-4">
+                              {exp.billUrl ? (
+                                <a href={exp.billUrl} target="_blank" rel="noopener noreferrer" className="text-[#947228] hover:underline inline-flex items-center gap-1">
+                                  <ExternalLink className="w-3 h-3" /> Bill
+                                </a>
+                              ) : (
+                                <span className="text-[#8A7969]">—</span>
+                              )}
+                            </td>
+                            <td className="py-3 px-4">
+                              <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-semibold border ${
+                                exp.status === "APPROVED" ? "bg-emerald-50 text-emerald-800 border-emerald-200" :
+                                exp.status === "REJECTED" ? "bg-red-50 text-red-700 border-red-200" :
+                                "bg-amber-50 text-amber-800 border-amber-200"
+                              }`}>{exp.status}</span>
+                            </td>
+                            <td className="py-3 px-4 text-right space-x-1.5">
+                              {exp.status === "PENDING" && (
+                                <>
+                                  <button type="button" onClick={() => handleExpenseDecision(exp.id, "APPROVED")} className="px-2 py-1 rounded bg-emerald-700 text-white text-[10px] font-semibold">Approve</button>
+                                  <button type="button" onClick={() => handleExpenseDecision(exp.id, "REJECTED")} className="px-2 py-1 rounded bg-red-600 text-white text-[10px] font-semibold">Reject</button>
+                                </>
+                              )}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAB: RECONCILIATION (B15) */}
+          {activeTab === "reconciliation" && (
+            <div className="space-y-6 animate-fade-in">
+              <div className="border-b border-[#E5DFD3] pb-4">
+                <h2 className="text-lg font-serif text-[#231812] font-semibold">Treasury Reconciliation</h2>
+                <p className="text-xs text-[#735D4F]">Net Sanctuary Balance = Settled Donations − Refunds − Approved Expenses</p>
+              </div>
+              {reconciliation && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+                  <div className="p-6 rounded-lg bg-white border border-[#E5DFD3] shadow-sacred space-y-1">
+                    <span className="text-[10px] uppercase tracking-widest text-[#735D4F] font-semibold block">Gross Settled Donations</span>
+                    <span className="text-2xl font-serif font-bold text-emerald-800 block">{formatPaisaINR(reconciliation.grossDonationsPaise)}</span>
+                    <span className="text-[11px] text-[#735D4F]">{reconciliation.donationsCount} offerings</span>
+                  </div>
+                  <div className="p-6 rounded-lg bg-white border border-[#E5DFD3] shadow-sacred space-y-1">
+                    <span className="text-[10px] uppercase tracking-widest text-[#735D4F] font-semibold block">Total Refunds</span>
+                    <span className="text-2xl font-serif font-bold text-amber-700 block">− {formatPaisaINR(reconciliation.totalRefundsPaise)}</span>
+                    <span className="text-[11px] text-[#735D4F]">{reconciliation.refundsCount} refunds</span>
+                  </div>
+                  <div className="p-6 rounded-lg bg-white border border-[#E5DFD3] shadow-sacred space-y-1">
+                    <span className="text-[10px] uppercase tracking-widest text-[#735D4F] font-semibold block">Approved Expenses</span>
+                    <span className="text-2xl font-serif font-bold text-red-700 block">− {formatPaisaINR(reconciliation.approvedExpensesPaise)}</span>
+                    <span className="text-[11px] text-[#735D4F]">{reconciliation.approvedExpensesCount} approved ({reconciliation.pendingExpensesCount} pending)</span>
+                  </div>
+                  <div className="p-6 rounded-lg bg-[#231812] text-[#FBF8F3] border border-[#C5A15A] shadow-sacred space-y-1">
+                    <span className="text-[10px] uppercase tracking-widest text-[#C5A15A] font-semibold block">Net Sanctuary Balance</span>
+                    <span className="text-2xl font-serif font-bold block">{formatPaisaINR(reconciliation.netBalancePaise)}</span>
+                    <span className="text-[11px] text-[#DFD3C3]">Reconciled in integer paise</span>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB: SESSIONS & LOGIN ATTEMPTS (B17) */}
+          {activeTab === "sessions" && (
+            <div className="space-y-6 animate-fade-in">
+              <div className="bg-white border border-[#E5DFD3] rounded-lg shadow-sacred overflow-hidden">
+                <div className="p-4 border-b border-[#EAE4D9]">
+                  <h3 className="text-sm font-bold text-[#231812]">Database-Validated User Sessions</h3>
+                  <p className="text-xs text-[#735D4F]">Revoking a session immediately invalidates that user cookie across all API routes</p>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-[#FAF7F2] border-b border-[#E5DFD3] text-[10px] uppercase tracking-wider text-[#735D4F] font-bold">
+                        <th className="py-3 px-4">User</th>
+                        <th className="py-3 px-4">Roles</th>
+                        <th className="py-3 px-4">IP Address</th>
+                        <th className="py-3 px-4">Created</th>
+                        <th className="py-3 px-4">Status</th>
+                        <th className="py-3 px-4 text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#EAE4D9]">
+                      {sessionsList.map((s) => (
+                        <tr key={s.id} className="hover:bg-[#FAF7F2]/80">
+                          <td className="py-3 px-4 font-medium text-[#231812]">
+                            {s.userEmail || s.userPhone || s.userId.slice(0, 8)}
+                            {s.id === currentSessionId && (
+                              <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-50 text-[#947228] border border-[#DFD3C3] text-[10px]">Current</span>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 font-mono text-[10px]">{s.roles.join(", ")}</td>
+                          <td className="py-3 px-4 font-mono text-[11px] text-[#735D4F]">{s.ipAddress || "—"}</td>
+                          <td className="py-3 px-4 text-[11px] text-[#735D4F]">{new Date(s.createdAt).toLocaleString("en-IN")}</td>
+                          <td className="py-3 px-4">
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-semibold border ${
+                              s.isActive ? "bg-emerald-50 text-emerald-800 border-emerald-200" : "bg-slate-100 text-slate-600 border-slate-200"
+                            }`}>{s.isActive ? "ACTIVE" : "REVOKED"}</span>
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            {s.isActive && (
+                              <button
+                                type="button"
+                                onClick={() => handleRevokeSession(s.id)}
+                                className="px-2.5 py-1 rounded border border-red-200 bg-red-50 text-red-700 text-[10px] font-semibold hover:bg-red-100"
+                              >
+                                Revoke
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="bg-white border border-[#E5DFD3] rounded-lg shadow-sacred overflow-hidden">
+                <div className="p-4 border-b border-[#EAE4D9]">
+                  <h3 className="text-sm font-bold text-[#231812]">Recent Authentication Attempts</h3>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-[#FAF7F2] border-b border-[#E5DFD3] text-[10px] uppercase tracking-wider text-[#735D4F] font-bold">
+                        <th className="py-3 px-4">Identifier</th>
+                        <th className="py-3 px-4">Method</th>
+                        <th className="py-3 px-4">Result</th>
+                        <th className="py-3 px-4">IP</th>
+                        <th className="py-3 px-4">Timestamp</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#EAE4D9]">
+                      {loginAttempts.map((a) => (
+                        <tr key={a.id} className="hover:bg-[#FAF7F2]/80">
+                          <td className="py-2.5 px-4 font-mono text-[11px]">{a.identifier}</td>
+                          <td className="py-2.5 px-4 font-mono text-[10px]">{a.authType}</td>
+                          <td className="py-2.5 px-4">
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-mono border ${
+                              a.success ? "bg-emerald-50 text-emerald-800 border-emerald-200" : "bg-red-50 text-red-700 border-red-200"
+                            }`}>{a.success ? "SUCCESS" : a.failureReason || "FAILED"}</span>
+                          </td>
+                          <td className="py-2.5 px-4 font-mono text-[11px] text-[#735D4F]">{a.ipAddress || "—"}</td>
+                          <td className="py-2.5 px-4 text-[11px] text-[#735D4F]">{new Date(a.createdAt).toLocaleString("en-IN")}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </div>
+
+      {/* B11: ADD SEVA CATEGORY MODAL */}
+      {addCategoryModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-white border border-[#DFD3C3] rounded-lg p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#EAE4D9] pb-3">
+              <h3 className="text-lg font-serif font-semibold text-[#231812]">Add Seva Discipline Category</h3>
+              <button type="button" onClick={() => setAddCategoryModalOpen(false)} className="p-1 text-[#735D4F]"><X className="w-4 h-4" /></button>
+            </div>
+            {actionError && <div className="p-2.5 rounded bg-red-50 border border-red-200 text-xs text-red-800">{actionError}</div>}
+            <form onSubmit={handleAddCategory} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-[#231812] mb-1">Category Name *</label>
+                <input type="text" required value={newCatName} onChange={(e) => setNewCatName(e.target.value)} placeholder="e.g. Goshala & Nature Care" className="w-full p-2.5 rounded bg-[#FAF7F2] border border-[#DFD3C3]" />
+              </div>
+              <div>
+                <label className="block font-semibold text-[#231812] mb-1">Description</label>
+                <textarea value={newCatDesc} onChange={(e) => setNewCatDesc(e.target.value)} rows={2} placeholder="Brief description..." className="w-full p-2.5 rounded bg-[#FAF7F2] border border-[#DFD3C3]" />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setAddCategoryModalOpen(false)} className="px-4 py-2 rounded border border-[#DFD3C3]">Cancel</button>
+                <button type="submit" disabled={actionLoading} className="px-4 py-2 rounded bg-[#231812] text-[#FBF8F3] font-semibold">Create Category</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* B14: ADD EXPENSE MODAL */}
+      {addExpenseModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-lg bg-white border border-[#DFD3C3] rounded-lg p-6 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-[#EAE4D9] pb-3">
+              <h3 className="text-lg font-serif font-semibold text-[#231812]">Record Sanctuary Expense</h3>
+              <button type="button" onClick={() => setAddExpenseModalOpen(false)} className="p-1 text-[#735D4F]"><X className="w-4 h-4" /></button>
+            </div>
+            {actionError && <div className="p-2.5 rounded bg-red-50 border border-red-200 text-xs text-red-800">{actionError}</div>}
+            <form onSubmit={handleCreateExpense} className="space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-[#231812] mb-1">Expense Title *</label>
+                  <input type="text" required value={expTitle} onChange={(e) => setExpTitle(e.target.value)} placeholder="e.g. Rice & Groceries" className="w-full p-2.5 rounded bg-[#FAF7F2] border border-[#DFD3C3]" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-[#231812] mb-1">Amount (INR) *</label>
+                  <input type="number" step="0.01" min="0.01" required value={expAmountRupees} onChange={(e) => setExpAmountRupees(e.target.value)} placeholder="e.g. 2500" className="w-full p-2.5 rounded bg-[#FAF7F2] border border-[#DFD3C3]" />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-[#231812] mb-1">Category *</label>
+                  <select value={expCategory} onChange={(e) => setExpCategory(e.target.value)} className="w-full p-2.5 rounded bg-[#FAF7F2] border border-[#DFD3C3]">
+                    <option value="ANNADANAM">Annadanam</option>
+                    <option value="MAINTENANCE">Ashram Maintenance</option>
+                    <option value="EVENTS">Events & Retreats</option>
+                    <option value="UTILITIES">Utilities & Supplies</option>
+                    <option value="GENERAL">General Operations</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-[#231812] mb-1">Expense Date</label>
+                  <input type="date" value={expDate} onChange={(e) => setExpDate(e.target.value)} className="w-full p-2.5 rounded bg-[#FAF7F2] border border-[#DFD3C3]" />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-[#231812] mb-1">Paid To</label>
+                  <input type="text" value={expPaidTo} onChange={(e) => setExpPaidTo(e.target.value)} placeholder="Vendor / Payee" className="w-full p-2.5 rounded bg-[#FAF7F2] border border-[#DFD3C3]" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-[#231812] mb-1">Payment Method</label>
+                  <select value={expMethod} onChange={(e) => setExpMethod(e.target.value)} className="w-full p-2.5 rounded bg-[#FAF7F2] border border-[#DFD3C3]">
+                    <option value="BANK_TRANSFER">Bank Transfer</option>
+                    <option value="UPI">UPI</option>
+                    <option value="CASH">Cash</option>
+                    <option value="CHEQUE">Cheque</option>
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-[#231812] mb-1">Reference / Invoice #</label>
+                  <input type="text" value={expRef} onChange={(e) => setExpRef(e.target.value)} placeholder="INV-2026-01" className="w-full p-2.5 rounded bg-[#FAF7F2] border border-[#DFD3C3]" />
+                </div>
+                <div>
+                  <label className="block font-semibold text-[#231812] mb-1">Bill Photo URL (Optional)</label>
+                  <input type="url" value={expBillUrl} onChange={(e) => setExpBillUrl(e.target.value)} placeholder="https://..." className="w-full p-2.5 rounded bg-[#FAF7F2] border border-[#DFD3C3]" />
+                </div>
+              </div>
+              <div>
+                <label className="block font-semibold text-[#231812] mb-1">Notes</label>
+                <textarea value={expNotes} onChange={(e) => setExpNotes(e.target.value)} rows={2} className="w-full p-2.5 rounded bg-[#FAF7F2] border border-[#DFD3C3]" />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setAddExpenseModalOpen(false)} className="px-4 py-2 rounded border border-[#DFD3C3]">Cancel</button>
+                <button type="submit" disabled={actionLoading} className="px-4 py-2 rounded bg-[#231812] text-[#FBF8F3] font-semibold">Save Expense</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* ============================================================== */}
       {/* 3. MODAL: APPOINT LEADER                                       */}
@@ -3207,20 +4040,55 @@ export default function StandaloneAdminDashboard() {
               <div className="pt-3 border-t border-[#EAE4D9] flex justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setStatusModalLeader(null)}
+                  onClick={() => {
+                    setStatusModalLeader(null);
+                    setStatusConfirmOpen(false);
+                  }}
                   className="px-4 py-2 rounded border border-[#DFD3C3] text-xs text-[#5A4B41] hover:bg-[#FAF7F2]"
                 >
                   Cancel
                 </button>
                 <button
-                  type="submit"
-                  disabled={actionLoading}
+                  type="button"
+                  disabled={actionLoading || statusTargetStatus === statusModalLeader.status}
+                  onClick={() => setStatusConfirmOpen(true)}
                   className="px-5 py-2 rounded bg-[#231812] text-[#FBF8F3] text-xs font-semibold uppercase tracking-wider hover:bg-[#3D2C22] transition disabled:opacity-50"
                 >
-                  {actionLoading ? "Updating..." : "Update Status"}
+                  {statusTargetStatus === statusModalLeader.status ? "Current Status Selected" : "Continue"}
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* B9 Confirm Popup for Leader Status Change */}
+      {statusModalLeader && statusConfirmOpen && (
+        <div className="fixed inset-0 z-[60] bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-sm bg-white border border-[#DFD3C3] rounded-lg p-6 space-y-4 shadow-2xl font-sans">
+            <h4 className="text-base font-serif font-bold text-[#231812]">Confirm Status Change</h4>
+            <p className="text-xs text-[#5A4B41] leading-relaxed">
+              Change <strong>{statusModalLeader.supporter.displayName}</strong> from{" "}
+              <span className="font-mono font-semibold">{statusModalLeader.status}</span> to{" "}
+              <span className="font-mono font-semibold text-[#947228]">{statusTargetStatus}</span>?
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setStatusConfirmOpen(false)}
+                className="px-3.5 py-2 rounded border border-[#DFD3C3] text-xs text-[#5A4B41] hover:bg-[#FAF7F2]"
+              >
+                Go Back
+              </button>
+              <button
+                type="button"
+                disabled={actionLoading}
+                onClick={(e) => handleStatusChange(e as unknown as React.FormEvent)}
+                className="px-4 py-2 rounded bg-[#231812] text-[#FBF8F3] text-xs font-semibold uppercase tracking-wider hover:bg-[#3D2C22] disabled:opacity-50"
+              >
+                {actionLoading ? "Updating..." : "Confirm & Apply"}
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -3744,11 +4612,15 @@ export default function StandaloneAdminDashboard() {
                     onChange={(e) => setOfflinePurpose(e.target.value)}
                     className="w-full p-2.5 rounded bg-[#FAF7F2] border border-[#DFD3C3] text-xs text-[#231812] focus:border-[#C5A15A] focus:outline-none"
                   >
-                    <option value="ANNADANAM">Annadanam</option>
-                    <option value="GIRIVALAM_SEVA">Girivalam Seva</option>
-                    <option value="MEDITATION_SANCTUARY">Meditation Sanctuary</option>
-                    <option value="TEMPLE_CONSTRUCTION">Temple Construction</option>
-                    <option value="GENERAL_DONATION">General Donation</option>
+                    {interestCauses.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.displayName}
+                      </option>
+                    ))}
+                    {!interestCauses.some((c) => c.id === "VOLUNTEER_SEVA") && (
+                      <option value="VOLUNTEER_SEVA">Volunteer Seva</option>
+                    )}
+                    <option value="GENERAL_SANCTUARY_SEVA">General Sanctuary Seva</option>
                   </select>
                 </div>
                 <div>

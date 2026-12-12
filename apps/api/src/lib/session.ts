@@ -8,6 +8,7 @@ export { SESSION_COOKIE_NAME };
 const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 7; // 7 days
 
 export interface AuthSession {
+  sid?: string;
   userId: string;
   phoneE164: string;
   roles: string[];
@@ -21,10 +22,11 @@ export function createSessionCookie(
   reply: FastifyReply,
   userId: string,
   phoneE164: string,
-  roles: string[] = []
+  roles: string[] = [],
+  sid?: string
 ): string {
   const exp = Date.now() + SESSION_MAX_AGE_SECONDS * 1000;
-  const session: AuthSession = { userId, phoneE164, roles, exp };
+  const session: AuthSession = { ...(sid ? { sid } : {}), userId, phoneE164, roles, exp };
   const token = signSessionPayload(JSON.stringify(session));
 
   const isProductionTls = env.isProd;
@@ -39,6 +41,29 @@ export function createSessionCookie(
   });
 
   return token;
+}
+
+/**
+ * Persists a revocable UserSession row in PostgreSQL and sets the signed session cookie.
+ */
+export async function createDbSessionCookie(
+  reply: FastifyReply,
+  userId: string,
+  phoneE164: string,
+  roles: string[] = [],
+  meta?: { ipAddress?: string | null; userAgent?: string | null }
+): Promise<{ token: string; sessionId: string }> {
+  const expiresAt = new Date(Date.now() + SESSION_MAX_AGE_SECONDS * 1000);
+  const dbSession = await prisma.userSession.create({
+    data: {
+      userId,
+      ipAddress: meta?.ipAddress || null,
+      userAgent: meta?.userAgent ? meta.userAgent.slice(0, 500) : null,
+      expiresAt,
+    },
+  });
+  const token = createSessionCookie(reply, userId, phoneE164, roles, dbSession.id);
+  return { token, sessionId: dbSession.id };
 }
 
 /**

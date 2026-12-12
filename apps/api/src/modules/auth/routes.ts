@@ -1,9 +1,16 @@
 import type { FastifyInstance } from "fastify";
 import crypto from "crypto";
 import { prisma } from "../../lib/prisma";
-import { generateNumericOtp, generateSalt, computeOtpHmac, timingSafeEqualHmac, verifyPassword } from "../../lib/crypto";
+import {
+  generateNumericOtp,
+  generateSalt,
+  computeOtpHmac,
+  timingSafeEqualHmac,
+  verifyPassword,
+  hashPassword,
+} from "../../lib/crypto";
 import { sendOtpSms } from "../../lib/sms";
-import { createSessionCookie, clearSessionCookie, getCurrentUser } from "../../lib/session";
+import { createDbSessionCookie, clearSessionCookie, getCurrentSession, getCurrentUser } from "../../lib/session";
 import { recordAuditLog } from "../../lib/audit";
 import { sanitizeBigInt } from "../../lib/bigint";
 import { getClientIp, getUserAgent } from "../../middleware/auth";
@@ -161,6 +168,16 @@ export async function authRoutes(app: FastifyInstance) {
       if (!result || !result.success) {
         const errCode = result?.error_code || "VERIFICATION_FAILED";
         const remaining = result?.attempts_remaining ?? 0;
+        await prisma.loginAttempt.create({
+          data: {
+            identifier: challenge.phoneE164,
+            authType: "OTP",
+            success: false,
+            ipAddress: getClientIp(request),
+            userAgent: getUserAgent(request)?.slice(0, 500) || null,
+            failureReason: errCode,
+          },
+        }).catch(() => {});
         return reply.code(400).send({
           success: false,
           error:
@@ -227,7 +244,20 @@ export async function authRoutes(app: FastifyInstance) {
       const hasProfile = Boolean(primaryAccess?.supporter);
       const roleIds = userAccount.userRoles.map((ur) => ur.roleId);
 
-      createSessionCookie(reply, userAccount.id, verifiedPhone, roleIds);
+      await createDbSessionCookie(reply, userAccount.id, verifiedPhone, roleIds, {
+        ipAddress: getClientIp(request),
+        userAgent: getUserAgent(request),
+      });
+
+      await prisma.loginAttempt.create({
+        data: {
+          identifier: verifiedPhone,
+          authType: "OTP",
+          success: true,
+          ipAddress: getClientIp(request),
+          userAgent: getUserAgent(request)?.slice(0, 500) || null,
+        },
+      }).catch(() => {});
 
       return reply.send({
         success: true,
@@ -267,10 +297,30 @@ export async function authRoutes(app: FastifyInstance) {
       });
 
       if (!user || !user.isActive || user.deletedAt || !user.passwordHash) {
+        await prisma.loginAttempt.create({
+          data: {
+            identifier: emailNormalized,
+            authType: "ADMIN_PASSWORD",
+            success: false,
+            ipAddress: getClientIp(request),
+            userAgent: getUserAgent(request)?.slice(0, 500) || null,
+            failureReason: "USER_NOT_FOUND_OR_INACTIVE",
+          },
+        }).catch(() => {});
         return reply.code(401).send({ success: false, error: "Invalid administrator email or password." });
       }
 
       if (user.lockedUntil && user.lockedUntil > new Date()) {
+        await prisma.loginAttempt.create({
+          data: {
+            identifier: emailNormalized,
+            authType: "ADMIN_PASSWORD",
+            success: false,
+            ipAddress: getClientIp(request),
+            userAgent: getUserAgent(request)?.slice(0, 500) || null,
+            failureReason: "ACCOUNT_LOCKED",
+          },
+        }).catch(() => {});
         return reply.code(423).send({
           success: false,
           error: "Administrator account is temporarily locked. Please try again later.",
@@ -287,11 +337,31 @@ export async function authRoutes(app: FastifyInstance) {
             lockedUntil: nextFailedCount >= 5 ? new Date(Date.now() + 15 * 60 * 1000) : null,
           },
         });
+        await prisma.loginAttempt.create({
+          data: {
+            identifier: emailNormalized,
+            authType: "ADMIN_PASSWORD",
+            success: false,
+            ipAddress: getClientIp(request),
+            userAgent: getUserAgent(request)?.slice(0, 500) || null,
+            failureReason: "INVALID_PASSWORD",
+          },
+        }).catch(() => {});
         return reply.code(401).send({ success: false, error: "Invalid administrator email or password." });
       }
 
       const roles = user.userRoles.map((r) => r.roleId);
       if (!roles.includes("ADMIN")) {
+        await prisma.loginAttempt.create({
+          data: {
+            identifier: emailNormalized,
+            authType: "ADMIN_PASSWORD",
+            success: false,
+            ipAddress: getClientIp(request),
+            userAgent: getUserAgent(request)?.slice(0, 500) || null,
+            failureReason: "NOT_ADMIN",
+          },
+        }).catch(() => {});
         return reply.code(403).send({
           success: false,
           error: "Access denied. This account does not hold ADMIN privileges.",
@@ -304,7 +374,20 @@ export async function authRoutes(app: FastifyInstance) {
       });
 
       const identifier = user.phoneAssociations[0]?.phoneE164 || user.email || emailNormalized;
-      createSessionCookie(reply, user.id, identifier, roles);
+      await createDbSessionCookie(reply, user.id, identifier, roles, {
+        ipAddress: getClientIp(request),
+        userAgent: getUserAgent(request),
+      });
+
+      await prisma.loginAttempt.create({
+        data: {
+          identifier: emailNormalized,
+          authType: "ADMIN_PASSWORD",
+          success: true,
+          ipAddress: getClientIp(request),
+          userAgent: getUserAgent(request)?.slice(0, 500) || null,
+        },
+      }).catch(() => {});
 
       await recordAuditLog({
         actorUserId: user.id,
@@ -327,9 +410,161 @@ export async function authRoutes(app: FastifyInstance) {
   });
 
   // POST /api/auth/logout
-  app.post("/api/auth/logout", async (_request, reply) => {
+  app.post("/api/auth/logout", async (request, reply) => {
+    const session = getCurrentSession(request);
+    if (session?.sid) {
+      await prisma.userSession.updateMany({
+        where: { id: session.sid, revokedAt: null },
+        data: { revokedAt: new Date(), revokedByUserId: session.userId },
+      }).catch(() => {});
+    }
     clearSessionCookie(reply);
     return reply.send({ success: true, message: "Logged out successfully." });
+  });
+
+  // POST /api/auth/admin/forgot-password (B18)
+  app.post("/api/auth/admin/forgot-password", async (request, reply) => {
+    try {
+      const body = (request.body || {}) as Record<string, unknown>;
+      const emailRaw = (body.email || "").toString().trim();
+      if (!emailRaw) {
+        return reply.code(400).send({ success: false, error: "Administrator email is required." });
+      }
+      const emailNormalized = emailRaw.toLowerCase();
+      const user = await prisma.userAccount.findUnique({
+        where: { emailNormalized },
+        include: { userRoles: true, phoneAssociations: { where: { isActive: true } } },
+      });
+      const roles = user?.userRoles.map((r) => r.roleId) || [];
+      if (!user || !user.isActive || !roles.includes("ADMIN")) {
+        return reply.send({
+          success: true,
+          message: "If an active administrator account matches this email, a verification reset code has been generated.",
+        });
+      }
+
+      const phoneE164 = user.phoneAssociations[0]?.phoneE164 || `ADMIN:${user.id.slice(0, 12)}`;
+      const sessionFlowId = crypto.randomUUID();
+      const otpCode = generateNumericOtp();
+      const salt = generateSalt();
+      const otpHmac = computeOtpHmac(otpCode, salt, "v1");
+      const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+
+      const challenge = await prisma.otpChallenge.create({
+        data: {
+          sessionFlowId,
+          phoneE164,
+          otpHmac,
+          salt,
+          pepperKeyId: "v1",
+          purpose: "ADMIN_PASSWORD_RESET",
+          attemptsCount: 0,
+          maxAttempts: 5,
+          ipAddress: getClientIp(request),
+          clientFingerprint: getUserAgent(request) || "unknown",
+          expiresAt,
+        },
+      });
+
+      const delivery = await sendOtpSms(phoneE164, otpCode, "ADMIN_PASSWORD_RESET");
+
+      await recordAuditLog({
+        actorUserId: user.id,
+        action: "ADMIN_FORGOT_PASSWORD_REQUESTED",
+        targetEntity: "UserAccount",
+        targetId: user.id,
+        clientIp: getClientIp(request),
+        sanitizedDiff: { email: emailNormalized },
+      });
+
+      return reply.send({
+        success: true,
+        message: "Password reset verification code generated.",
+        challengeId: challenge.id,
+        sessionFlowId,
+        devOtp: delivery.devOtp,
+      });
+    } catch (err: unknown) {
+      console.error("[ADMIN-FORGOT-PASSWORD-ERROR]", err);
+      return reply.code(500).send({ success: false, error: "Failed to initiate password reset." });
+    }
+  });
+
+  // POST /api/auth/admin/reset-password (B18)
+  app.post("/api/auth/admin/reset-password", async (request, reply) => {
+    try {
+      const body = (request.body || {}) as Record<string, unknown>;
+      const emailRaw = (body.email || "").toString().trim();
+      const sessionFlowId = (body.sessionFlowId || "").toString().trim();
+      const challengeId = (body.challengeId || "").toString().trim();
+      const otpCode = (body.otpCode || body.otp || "").toString().trim();
+      const newPassword = (body.newPassword || "").toString();
+
+      if (!emailRaw || !sessionFlowId || !otpCode || newPassword.length < 8) {
+        return reply.code(400).send({
+          success: false,
+          error: "Email, verification code, and a new password (minimum 8 characters) are required.",
+        });
+      }
+
+      const emailNormalized = emailRaw.toLowerCase();
+      const user = await prisma.userAccount.findUnique({
+        where: { emailNormalized },
+        include: { userRoles: true },
+      });
+      if (!user || !user.isActive || !user.userRoles.some((r) => r.roleId === "ADMIN")) {
+        return reply.code(400).send({ success: false, error: "Invalid administrator reset request." });
+      }
+
+      const challenge = await prisma.otpChallenge.findFirst({
+        where: challengeId ? { id: challengeId, sessionFlowId } : { sessionFlowId },
+        orderBy: { createdAt: "desc" },
+      });
+      if (!challenge || challenge.purpose !== "ADMIN_PASSWORD_RESET" || challenge.isConsumed || challenge.expiresAt <= new Date()) {
+        return reply.code(400).send({ success: false, error: "Reset verification code is invalid or expired." });
+      }
+
+      const candidateHmac = computeOtpHmac(otpCode, challenge.salt, challenge.pepperKeyId);
+      const isMatch = timingSafeEqualHmac(challenge.otpHmac, candidateHmac);
+      const procedureRows = await prisma.$queryRaw<ProcedureResult[]>`
+        SELECT success, error_code, phone_e164, attempts_remaining
+        FROM record_otp_challenge_result(
+          ${challenge.id}::uuid,
+          ${sessionFlowId}::uuid,
+          ${"ADMIN_PASSWORD_RESET"}::varchar,
+          ${isMatch}::boolean
+        );
+      `;
+      if (!procedureRows[0]?.success) {
+        return reply.code(400).send({ success: false, error: "Incorrect reset verification code." });
+      }
+
+      const passwordHash = hashPassword(newPassword);
+      await prisma.$transaction(async (tx) => {
+        await tx.userAccount.update({
+          where: { id: user.id },
+          data: { passwordHash, failedAuthCount: 0, lockedUntil: null },
+        });
+        await tx.userSession.updateMany({
+          where: { userId: user.id, revokedAt: null },
+          data: { revokedAt: new Date(), revokedByUserId: user.id },
+        });
+      });
+
+      await recordAuditLog({
+        actorUserId: user.id,
+        action: "ADMIN_PASSWORD_RESET",
+        targetEntity: "UserAccount",
+        targetId: user.id,
+        clientIp: getClientIp(request),
+        sanitizedDiff: { email: emailNormalized },
+      });
+
+      return reply.send({ success: true, message: "Administrator password has been reset. Please sign in." });
+    } catch (err: unknown) {
+      console.error("[ADMIN-RESET-PASSWORD-ERROR]", err);
+      return reply.code(500).send({ success: false, error: "Failed to reset administrator password." });
+    }
   });
 
   // GET /api/auth/session

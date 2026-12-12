@@ -19,8 +19,13 @@ export default function ConnectLoginPage() {
   const [cooldown, setCooldown] = useState(0);
   const [devOtp, setDevOtp] = useState<string | null>(null);
 
-  // Check if session already exists
+  // Check if session already exists and preserve ?ref= referral code
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const refParam = params.get("ref")?.trim();
+    if (refParam) {
+      sessionStorage.setItem("gurusthan_leader_ref", refParam.toUpperCase());
+    }
     async function checkExistingSession() {
       try {
         const res = await fetch("/api/auth/session");
