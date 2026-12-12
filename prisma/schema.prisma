@@ -237,6 +237,8 @@ model UserAccount {
   sessions            UserSession[]            @relation("SessionOwner")
   revokedSessions     UserSession[]            @relation("SessionRevoker")
   notifications       Notification[]           @relation("UserNotifications")
+  checkedInRegistrations EventRegistration[]   @relation("RegistrationCheckIn")
+  checkedInVolunteers EventVolunteer[]         @relation("VolunteerCheckIn")
 
   @@map("user_accounts")
 }
@@ -803,6 +805,8 @@ model EventRegistration {
   specialNeedsNotes  String?            @map("special_needs_notes") @db.Text
   status             RegistrationStatus @default(CONFIRMED)
   registeredAt       DateTime           @default(now()) @map("registered_at") @db.Timestamptz
+  checkedInAt        DateTime?          @map("checked_in_at") @db.Timestamptz
+  checkedInById      String?            @map("checked_in_by_id") @db.Uuid
   cancelledAt        DateTime?          @map("cancelled_at") @db.Timestamptz
   cancellationReason String?            @map("cancellation_reason") @db.Text
   createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz
@@ -810,6 +814,7 @@ model EventRegistration {
 
   event         Event                  @relation(fields: [eventId], references: [id], onDelete: Restrict)
   supporter     Supporter?             @relation(fields: [supporterId], references: [id], onDelete: SetNull)
+  checkedInBy   UserAccount?           @relation("RegistrationCheckIn", fields: [checkedInById], references: [id], onDelete: SetNull)
   notifications EventNotificationLog[]
 
   @@unique([eventId, contactPhone], name: "uq_event_phone")
@@ -832,12 +837,14 @@ model EventVolunteer {
   availabilitySchedule String?         @map("availability_schedule") @db.VarChar(255)
   status               VolunteerStatus @default(ENROLLED)
   checkedInAt          DateTime?       @map("checked_in_at") @db.Timestamptz
+  checkedInById        String?         @map("checked_in_by_id") @db.Uuid
   createdAt            DateTime        @default(now()) @map("created_at") @db.Timestamptz
   updatedAt            DateTime        @updatedAt @map("updated_at") @db.Timestamptz
 
   event          Event              @relation(fields: [eventId], references: [id], onDelete: Restrict)
   supporter      Supporter?         @relation(fields: [supporterId], references: [id], onDelete: SetNull)
   assignedLeader LeaderNetworkNode? @relation(fields: [assignedLeaderId], references: [id], onDelete: SetNull)
+  checkedInBy    UserAccount?       @relation("VolunteerCheckIn", fields: [checkedInById], references: [id], onDelete: SetNull)
   assignedTasks  SevaActivity[]
 
   @@unique([eventId, contactPhone], name: "uq_event_volunteer_phone")

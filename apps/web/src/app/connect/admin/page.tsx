@@ -2934,11 +2934,15 @@ export default function StandaloneAdminDashboard() {
                         className="px-3 py-2 rounded bg-[#FAF7F2] border border-[#DFD3C3] text-xs text-[#231812] focus:border-[#C5A15A] focus:outline-none font-sans"
                       >
                         <option value="">All Seva Causes</option>
-                        <option value="ANNADANAM">Annadanam</option>
-                        <option value="GIRIVALAM_SEVA">Girivalam Seva</option>
-                        <option value="MEDITATION_SANCTUARY">Meditation Sanctuary</option>
-                        <option value="TEMPLE_CONSTRUCTION">Temple Construction</option>
-                        <option value="GENERAL_DONATION">General Donation</option>
+                        {interestCauses.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.displayName}
+                          </option>
+                        ))}
+                        {!interestCauses.some((c) => c.id === "VOLUNTEER_SEVA") && (
+                          <option value="VOLUNTEER_SEVA">Volunteer Seva</option>
+                        )}
+                        <option value="GENERAL_SANCTUARY_SEVA">General Ashram Seva (Sankalpa)</option>
                       </select>
 
                       <select
@@ -4620,7 +4624,7 @@ export default function StandaloneAdminDashboard() {
                     {!interestCauses.some((c) => c.id === "VOLUNTEER_SEVA") && (
                       <option value="VOLUNTEER_SEVA">Volunteer Seva</option>
                     )}
-                    <option value="GENERAL_SANCTUARY_SEVA">General Sanctuary Seva</option>
+                    <option value="GENERAL_SANCTUARY_SEVA">General Ashram Seva (Sankalpa)</option>
                   </select>
                 </div>
                 <div>

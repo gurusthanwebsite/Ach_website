@@ -263,7 +263,7 @@ export async function leaderRoutes(app: FastifyInstance) {
         leaderNode.referralCode = generatedCode;
       }
 
-      const [notifications, unreadNotificationsCount] = await Promise.all([
+      const [notifications, unreadNotificationsCount, treeEventRegs] = await Promise.all([
         prisma.notification.findMany({
           where: { userId: user.id },
           orderBy: { createdAt: "desc" },
@@ -272,7 +272,49 @@ export async function leaderRoutes(app: FastifyInstance) {
         prisma.notification.count({
           where: { userId: user.id, isRead: false },
         }),
+        prisma.eventRegistration.findMany({
+          where: {
+            supporter: {
+              leaderLinks: {
+                some: { leaderNodeId: { in: subtreeLeaderIds }, status: "ACTIVE" },
+              },
+            },
+            status: { in: ["CONFIRMED", "ATTENDED"] },
+          },
+          select: {
+            eventId: true,
+            attendeeCount: true,
+            event: {
+              select: { id: true, title: true, slug: true, startDate: true, status: true },
+            },
+          },
+        }),
       ]);
+
+      const eventRegCountMap = new Map<
+        string,
+        { eventId: string; title: string; slug: string; startDate: Date; status: string; registrationCount: number; attendeeCount: number }
+      >();
+      for (const r of treeEventRegs) {
+        const cur = eventRegCountMap.get(r.eventId);
+        if (cur) {
+          cur.registrationCount += 1;
+          cur.attendeeCount += r.attendeeCount;
+        } else {
+          eventRegCountMap.set(r.eventId, {
+            eventId: r.event.id,
+            title: r.event.title,
+            slug: r.event.slug,
+            startDate: r.event.startDate,
+            status: r.event.status,
+            registrationCount: 1,
+            attendeeCount: r.attendeeCount,
+          });
+        }
+      }
+      const eventRegistrationsSummary = Array.from(eventRegCountMap.values()).sort(
+        (a, b) => new Date(b.startDate).getTime() - new Date(a.startDate).getTime()
+      );
 
       return reply.send(
         sanitizeBigInt({
@@ -312,6 +354,7 @@ export async function leaderRoutes(app: FastifyInstance) {
           coordinatedEvents: Array.from(coordinatedEventMap.values()),
           coordinatedVolunteers,
           assignedSevaTasks,
+          eventRegistrationsSummary,
         })
       );
     } catch (err: unknown) {

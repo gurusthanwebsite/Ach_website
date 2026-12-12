@@ -5,7 +5,7 @@ import { recordAuditLog } from "../../lib/audit";
 import { normalizePhoneE164 } from "../../lib/events";
 import { sanitizeBigInt } from "../../lib/bigint";
 import { getSubtreeLeaderIds } from "../../lib/hierarchy";
-import { EventCategory, EventStatus, VolunteerStatus, TaskStatus, TaskPriority, Prisma } from "@prisma/client";
+import { EventCategory, EventStatus, RegistrationStatus, VolunteerStatus, TaskStatus, TaskPriority, Prisma } from "@prisma/client";
 
 async function resolveEventAuthContext(request: FastifyRequest) {
   const session = getCurrentSession(request);
@@ -356,6 +356,7 @@ export async function adminEventRoutes(app: FastifyInstance) {
               supporter: { select: { id: true, displayName: true, contactPhoneE164: true } },
             },
           },
+          checkedInBy: { select: { id: true, email: true } },
           assignedTasks: { select: { id: true, title: true, status: true } },
         },
       });
@@ -500,8 +501,12 @@ export async function adminEventRoutes(app: FastifyInstance) {
 
       if (body.status !== undefined && Object.values(VolunteerStatus).includes(body.status as VolunteerStatus)) {
         updateData.status = body.status as VolunteerStatus;
-        if (body.status === "CHECKED_IN" && !volunteer.checkedInAt) {
-          updateData.checkedInAt = new Date();
+        if (body.status === "CHECKED_IN") {
+          if (!volunteer.checkedInAt) updateData.checkedInAt = new Date();
+          updateData.checkedInById = session.userId;
+        } else if (body.undoCheckIn === true || (volunteer.status === "CHECKED_IN" && body.status === "ASSIGNED")) {
+          updateData.checkedInAt = null;
+          updateData.checkedInById = null;
         }
       }
       if (body.assignedLeaderId !== undefined) updateData.assignedLeaderId = (body.assignedLeaderId as string) || null;
@@ -515,16 +520,53 @@ export async function adminEventRoutes(app: FastifyInstance) {
         include: {
           event: { select: { id: true, title: true } },
           assignedLeader: { select: { id: true, supporter: { select: { displayName: true } } } },
+          checkedInBy: { select: { id: true, email: true } },
         },
       });
 
+      const auditAction =
+        body.status === "ASSIGNED" && volunteer.status === "ENROLLED"
+          ? "VOLUNTEER_APPROVED"
+          : body.status === "CANCELLED" && volunteer.status !== "CANCELLED"
+          ? "VOLUNTEER_REJECTED"
+          : body.status === "CHECKED_IN" && volunteer.status !== "CHECKED_IN"
+          ? "VOLUNTEER_CHECKED_IN"
+          : "VOLUNTEER_UPDATED";
+
       await recordAuditLog({
         actorUserId: session.userId,
-        action: "VOLUNTEER_UPDATED",
+        action: auditAction,
         targetEntity: "EventVolunteer",
         targetId: volunteer.id,
         sanitizedDiff: updateData,
       });
+
+      if (body.status === "ASSIGNED" && volunteer.status !== "ASSIGNED") {
+        let devoteeUserId: string | null = null;
+        if (volunteer.supporterId) {
+          const acc = await prisma.accountSupporterAccess.findFirst({
+            where: { supporterId: volunteer.supporterId, accessType: "PRIMARY_OWNER", isActive: true },
+            select: { userAccountId: true },
+          });
+          devoteeUserId = acc?.userAccountId || null;
+        } else {
+          const phoneAssoc = await prisma.userPhoneAssociation.findFirst({
+            where: { phoneE164: volunteer.contactPhone },
+            select: { userAccountId: true },
+          });
+          devoteeUserId = phoneAssoc?.userAccountId || null;
+        }
+        if (devoteeUserId) {
+          await prisma.notification.create({
+            data: {
+              userId: devoteeUserId,
+              type: "VOLUNTEER_APPROVED",
+              title: "Volunteer Seva Approved",
+              body: `Your volunteer application (${updated.sevaArea}) for "${updated.event.title}" has been approved.`,
+            },
+          });
+        }
+      }
 
       return reply.send({ success: true, volunteer: sanitizeBigInt(updated) });
     } catch (err: unknown) {
@@ -752,6 +794,201 @@ export async function adminEventRoutes(app: FastifyInstance) {
       return reply.send({ success: true, task: sanitizeBigInt(updated) });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to update seva task";
+      return reply.code(500).send({ success: false, error: msg });
+    }
+  });
+
+  // GET /api/admin/events/:id/registrations (Admin/authorized Leader event registrations + check-in lookup)
+  app.get("/api/admin/events/:id/registrations", async (request, reply) => {
+    try {
+      const auth = await resolveEventAuthContext(request);
+      if (auth.status !== 200) {
+        return reply.code(auth.status).send({ success: false, error: auth.error });
+      }
+
+      const { id } = request.params as { id: string };
+      if (!auth.isAdmin) {
+        const allowed = await leaderHasEventAccess(id, auth.subtreeLeaderIds!);
+        if (!allowed) {
+          return reply.code(403).send({ success: false, error: "Access denied: event is outside your assigned leadership scope." });
+        }
+      }
+
+      const event = await prisma.event.findUnique({
+        where: { id },
+        select: {
+          id: true,
+          slug: true,
+          title: true,
+          category: true,
+          venue: true,
+          startDate: true,
+          endDate: true,
+          capacity: true,
+          status: true,
+        },
+      });
+      if (!event) {
+        return reply.code(404).send({ success: false, error: "Event not found." });
+      }
+
+      const query = (request.query || {}) as Record<string, string | undefined>;
+      const search = query.search?.trim();
+      const status = query.status?.trim();
+
+      const where: Prisma.EventRegistrationWhereInput = { eventId: id };
+      if (status && Object.values(RegistrationStatus).includes(status as RegistrationStatus)) {
+        where.status = status as RegistrationStatus;
+      }
+      if (search) {
+        where.OR = [
+          { participantName: { contains: search, mode: "insensitive" } },
+          { contactPhone: { contains: search } },
+          { registrationNumber: { contains: search, mode: "insensitive" } },
+          { city: { contains: search, mode: "insensitive" } },
+        ];
+      }
+
+      const [registrations, allActiveRegs] = await Promise.all([
+        prisma.eventRegistration.findMany({
+          where,
+          orderBy: { registeredAt: "desc" },
+          include: {
+            checkedInBy: { select: { id: true, email: true } },
+            supporter: {
+              select: {
+                id: true,
+                displayName: true,
+                city: true,
+                leaderLinks: {
+                  where: { status: "ACTIVE" },
+                  orderBy: { isPrimary: "desc" },
+                  take: 1,
+                  select: {
+                    leaderNode: {
+                      select: {
+                        id: true,
+                        supporter: { select: { displayName: true } },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        }),
+        prisma.eventRegistration.findMany({
+          where: { eventId: id, status: { in: ["CONFIRMED", "ATTENDED"] } },
+          select: { status: true, attendeeCount: true },
+        }),
+      ]);
+
+      const capacityUsed = allActiveRegs.reduce((sum, r) => sum + r.attendeeCount, 0);
+      const checkedInCount = allActiveRegs
+        .filter((r) => r.status === "ATTENDED")
+        .reduce((sum, r) => sum + r.attendeeCount, 0);
+
+      return reply.send({
+        success: true,
+        event: sanitizeBigInt(event),
+        capacityUsed,
+        checkedInCount,
+        registrations: sanitizeBigInt(registrations),
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to load event registrations";
+      return reply.code(500).send({ success: false, error: msg });
+    }
+  });
+
+  // POST /api/admin/events/registrations/:regId/check-in (Mark checked-in or undo)
+  app.post("/api/admin/events/registrations/:regId/check-in", async (request, reply) => {
+    try {
+      const auth = await resolveEventAuthContext(request);
+      if (auth.status !== 200) {
+        return reply.code(auth.status).send({ success: false, error: auth.error });
+      }
+
+      const { regId } = request.params as { regId: string };
+      const body = ((request.body || {}) as Record<string, string | undefined>);
+      const action = body.action === "UNDO" ? "UNDO" : "CHECK_IN";
+
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(regId);
+      const registration = await prisma.eventRegistration.findFirst({
+        where: isUuid ? { OR: [{ id: regId }, { registrationNumber: regId }] } : { registrationNumber: regId },
+      });
+
+      if (!registration) {
+        return reply.code(404).send({ success: false, error: "Registration not found." });
+      }
+
+      if (!auth.isAdmin) {
+        const allowed = await leaderHasEventAccess(registration.eventId, auth.subtreeLeaderIds!);
+        if (!allowed) {
+          return reply.code(403).send({ success: false, error: "Access denied: event is outside your assigned leadership scope." });
+        }
+      }
+
+      if (registration.status === "CANCELLED") {
+        return reply.code(400).send({ success: false, error: "Cannot check in a cancelled registration." });
+      }
+
+      const updated = await prisma.eventRegistration.update({
+        where: { id: registration.id },
+        data:
+          action === "CHECK_IN"
+            ? {
+                status: RegistrationStatus.ATTENDED,
+                checkedInAt: new Date(),
+                checkedInById: auth.session.userId,
+              }
+            : {
+                status: RegistrationStatus.CONFIRMED,
+                checkedInAt: null,
+                checkedInById: null,
+              },
+        include: {
+          checkedInBy: { select: { id: true, email: true } },
+          supporter: {
+            select: {
+              id: true,
+              displayName: true,
+              city: true,
+              leaderLinks: {
+                where: { status: "ACTIVE" },
+                orderBy: { isPrimary: "desc" },
+                take: 1,
+                select: {
+                  leaderNode: {
+                    select: { id: true, supporter: { select: { displayName: true } } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+
+      await recordAuditLog({
+        actorUserId: auth.session.userId,
+        action: action === "CHECK_IN" ? "EVENT_REGISTRATION_CHECKED_IN" : "EVENT_REGISTRATION_CHECKIN_UNDONE",
+        targetEntity: "EventRegistration",
+        targetId: registration.id,
+        sanitizedDiff: {
+          eventId: registration.eventId,
+          registrationNumber: registration.registrationNumber,
+          participantName: registration.participantName,
+          action,
+        },
+      });
+
+      return reply.send({
+        success: true,
+        registration: sanitizeBigInt(updated),
+        message: action === "CHECK_IN" ? "Devotee checked in successfully." : "Check-in undone.",
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to update check-in status";
       return reply.code(500).send({ success: false, error: msg });
     }
   });

@@ -194,6 +194,15 @@ interface LeaderDashboardData {
   assignedSevaTasks?: AssignedSevaTask[];
   notifications?: LeaderNotificationItem[];
   unreadNotificationsCount?: number;
+  eventRegistrationsSummary?: {
+    eventId: string;
+    title: string;
+    slug: string;
+    startDate: string;
+    status: string;
+    registrationCount: number;
+    attendeeCount: number;
+  }[];
 }
 
 function formatRoleLabel(level: string, hasParent: boolean): string {
@@ -1182,6 +1191,51 @@ export default function LeaderDashboardPage() {
                   No Supporters or Sub-Leaders in your tree yet. Click <strong>Assign Supporter</strong> to add one.
                 </div>
               )}
+
+              {/* My Tree Event Registrations per Event */}
+              <div className="pt-5 mt-5 border-t border-[#E8DEC8]">
+                <div className="flex items-center justify-between mb-3">
+                  <h4 className="font-serif text-sm font-bold text-[#231812]">
+                    My Tree Event Registrations
+                  </h4>
+                  <span className="text-[11px] text-[#735D4F]">
+                    Supporters in your tree registered per event
+                  </span>
+                </div>
+                {!data.eventRegistrationsSummary || data.eventRegistrationsSummary.length === 0 ? (
+                  <div className="p-4 text-center text-xs text-[#735D4F] bg-[#FAF7F2] rounded-lg border border-[#E8DEC8]">
+                    No event registrations from supporters in your tree yet.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {data.eventRegistrationsSummary.map((evt) => (
+                      <div
+                        key={evt.eventId}
+                        className="p-3.5 rounded-lg bg-[#FAF7F2] border border-[#DFD3C3] flex items-center justify-between gap-3"
+                      >
+                        <div>
+                          <div className="font-semibold text-xs text-[#231812]">{evt.title}</div>
+                          <div className="text-[11px] text-[#735D4F] mt-0.5">
+                            {new Date(evt.startDate).toLocaleDateString("en-IN", {
+                              month: "short",
+                              day: "numeric",
+                              year: "numeric",
+                            })}
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <div className="font-serif text-lg font-bold text-[#947228]">
+                            {evt.registrationCount}
+                          </div>
+                          <div className="text-[10px] font-mono text-[#735D4F]">
+                            {evt.attendeeCount} pax
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}

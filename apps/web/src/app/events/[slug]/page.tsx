@@ -89,6 +89,15 @@ export default function EventDetailPage() {
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [cancelSuccess, setCancelSuccess] = useState(false);
 
+  // Volunteer Signup State (for logged-in devotees)
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [volSevaArea, setVolSevaArea] = useState("Annadanam");
+  const [volAvailability, setVolAvailability] = useState("Full Day");
+  const [volNotes, setVolNotes] = useState("");
+  const [volSubmitting, setVolSubmitting] = useState(false);
+  const [volError, setVolError] = useState<string | null>(null);
+  const [volExisting, setVolExisting] = useState<{ status: string; sevaArea: string } | null>(null);
+
   // Copied alert
   const [copied, setCopied] = useState(false);
 
@@ -108,10 +117,80 @@ export default function EventDetailPage() {
         throw new Error(data.error || "Event not found");
       }
       setEvent(data.event);
+
+      // Prefill if devotee is logged in and check existing registration/volunteer
+      try {
+        const [profRes, myEvtRes] = await Promise.all([
+          fetch("/api/supporter/profile"),
+          fetch("/api/events/my"),
+        ]);
+        if (profRes.ok) {
+          const profData = await profRes.json();
+          if (profData.success && profData.supporter) {
+            setIsLoggedIn(true);
+            setName((prev) => prev || profData.supporter.displayName || "");
+            setPhone((prev) => prev || profData.supporter.contactPhoneE164 || "");
+            setEmail((prev) => prev || profData.supporter.email || "");
+            setCity((prev) => prev || profData.supporter.city || "");
+          }
+        }
+        if (myEvtRes.ok) {
+          setIsLoggedIn(true);
+          const myData = await myEvtRes.json();
+          if (myData.success) {
+            const matchReg = (myData.registrations || []).find(
+              (r: { eventId: string; status: string }) =>
+                r.eventId === data.event.id && (r.status === "CONFIRMED" || r.status === "ATTENDED")
+            );
+            if (matchReg) {
+              setRegisteredItem({
+                registrationNumber: matchReg.registrationNumber,
+                status: matchReg.status,
+                participantName: matchReg.participantName,
+                attendeeCount: matchReg.attendeeCount,
+              });
+            }
+            const matchVol = (myData.volunteers || []).find(
+              (v: { eventId: string; status: string; sevaArea: string }) =>
+                v.eventId === data.event.id && v.status !== "CANCELLED"
+            );
+            if (matchVol) {
+              setVolExisting({ status: matchVol.status, sevaArea: matchVol.sevaArea });
+            }
+          }
+        }
+      } catch {
+        // Ignore if unauthenticated
+      }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to load event details");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleVolunteerSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!event) return;
+    setVolError(null);
+    setVolSubmitting(true);
+    try {
+      const res = await fetch(`/api/events/${event.id}/volunteer`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sevaArea: volSevaArea,
+          availabilitySchedule: volAvailability,
+          roleResponsibility: volNotes || null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error(data.error || "Failed to submit volunteer signup");
+      setVolExisting({ status: data.volunteer.status, sevaArea: data.volunteer.sevaArea });
+    } catch (err: unknown) {
+      setVolError(err instanceof Error ? err.message : "Failed to submit volunteer signup");
+    } finally {
+      setVolSubmitting(false);
     }
   };
 
@@ -458,9 +537,16 @@ export default function EventDetailPage() {
                   </div>
 
                   <div className="pt-2 flex flex-col gap-2.5">
+                    <Link
+                      href="/connect/profile"
+                      className="w-full py-2.5 bg-[#2C221E] text-white rounded-xl text-xs font-serif font-semibold hover:bg-[#3D302B] transition-colors text-center"
+                    >
+                      View Event ID Card & QR Pass
+                    </Link>
+
                     <button
                       onClick={() => {
-                        setCancelPhone("");
+                        setCancelPhone(phone || "");
                         setCancelReason("");
                         setCancelError(null);
                         setIsCancelModalOpen(true);
@@ -493,7 +579,7 @@ export default function EventDetailPage() {
                     <h3 className="font-serif text-xl font-bold text-[#2C221E]">Devotee Pre-Registration</h3>
                     <p className="text-xs text-[#705E51] mt-1">
                       {event.isFull
-                        ? "Capacity is currently full. Join the waitlist below."
+                        ? "This event has reached full capacity. Registrations are closed."
                         : "Registration is open to all sincere seekers."}
                     </p>
                   </div>
@@ -596,8 +682,8 @@ export default function EventDetailPage() {
                   {/* Submit Button */}
                   <button
                     type="submit"
-                    disabled={submitting}
-                    className="w-full py-3 px-4 bg-[#C5A059] text-white font-serif text-xs font-semibold rounded-xl hover:bg-[#B38E46] transition-all duration-200 flex items-center justify-center gap-2 shadow-md hover:shadow-lg disabled:opacity-50"
+                    disabled={submitting || event.isFull}
+                    className="w-full py-3 px-4 bg-[#C5A059] text-white font-serif text-xs font-semibold rounded-xl hover:bg-[#B38E46] transition-all duration-200 flex items-center justify-center gap-2 shadow-md hover:shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {submitting ? (
                       <>
@@ -607,7 +693,7 @@ export default function EventDetailPage() {
                     ) : event.isFull ? (
                       <>
                         <Users className="w-4 h-4" />
-                        <span>Join Waitlist</span>
+                        <span>Event Full — Registration Closed</span>
                       </>
                     ) : (
                       <>
@@ -618,10 +704,87 @@ export default function EventDetailPage() {
                   </button>
 
                   <p className="text-[10px] text-center text-[#8C7A6B] leading-relaxed pt-1">
-                    Free participation. No payment required. Guest registration supported without login.
+                    Free participation. No payment required.
                   </p>
                 </form>
               )}
+
+              {/* VOLUNTEER SEVA SIGNUP CARD */}
+              <div className="mt-6 pt-5 border-t border-[#E8DFD1]">
+                <h4 className="font-serif text-sm font-bold text-[#2C221E] flex items-center gap-1.5 mb-1">
+                  <Heart className="w-4 h-4 text-[#C5A059]" /> Offer Volunteer Seva
+                </h4>
+                {volExisting ? (
+                  <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-900">
+                    <strong>Volunteer Signup Submitted ({volExisting.sevaArea})</strong>
+                    <div className="text-[11px] mt-0.5">
+                      Status: <span className="font-mono font-semibold">{volExisting.status}</span>
+                      {volExisting.status === "ENROLLED" && " — awaiting Admin approval"}
+                    </div>
+                  </div>
+                ) : !isLoggedIn ? (
+                  <div className="p-3 bg-[#FAF8F5] border border-[#E8DFD1] rounded-xl text-xs text-[#6B5A4E] flex items-center justify-between gap-2">
+                    <span>Sign in to Gurusthan Connect to volunteer for Seva.</span>
+                    <Link
+                      href="/connect"
+                      className="px-3 py-1.5 bg-[#2C221E] text-white rounded-lg text-[11px] font-serif whitespace-nowrap"
+                    >
+                      Sign In
+                    </Link>
+                  </div>
+                ) : (
+                  <form onSubmit={handleVolunteerSubmit} className="space-y-2.5 mt-2">
+                    {volError && (
+                      <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-[11px] text-rose-800">
+                        {volError}
+                      </div>
+                    )}
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[10px] font-mono text-[#5A453A] uppercase mb-1">Seva Role *</label>
+                        <select
+                          value={volSevaArea}
+                          onChange={(e) => setVolSevaArea(e.target.value)}
+                          className="w-full px-2.5 py-2 bg-[#FCFBF7] border border-[#D9CEBD] rounded-lg text-xs"
+                        >
+                          <option value="Annadanam">Annadanam Seva</option>
+                          <option value="Meditation Hall">Meditation Hall</option>
+                          <option value="Registration Desk">Registration & Welcome</option>
+                          <option value="Crowd Guidance">Crowd & Girivalam Guidance</option>
+                          <option value="Cleanliness & Setup">Cleanliness & Setup</option>
+                          <option value="Medical & First Aid">Medical & First Aid</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-mono text-[#5A453A] uppercase mb-1">Availability</label>
+                        <select
+                          value={volAvailability}
+                          onChange={(e) => setVolAvailability(e.target.value)}
+                          className="w-full px-2.5 py-2 bg-[#FCFBF7] border border-[#D9CEBD] rounded-lg text-xs"
+                        >
+                          <option value="Full Day">Full Day</option>
+                          <option value="Morning Shift">Morning Shift</option>
+                          <option value="Afternoon / Evening">Afternoon / Evening</option>
+                        </select>
+                      </div>
+                    </div>
+                    <input
+                      type="text"
+                      value={volNotes}
+                      onChange={(e) => setVolNotes(e.target.value)}
+                      placeholder="Optional experience or notes..."
+                      className="w-full px-3 py-1.5 bg-[#FCFBF7] border border-[#D9CEBD] rounded-lg text-xs"
+                    />
+                    <button
+                      type="submit"
+                      disabled={volSubmitting}
+                      className="w-full py-2 bg-[#2C221E] text-white rounded-xl text-xs font-serif font-semibold hover:bg-[#3F312B] disabled:opacity-50"
+                    >
+                      {volSubmitting ? "Submitting..." : "Apply as Volunteer"}
+                    </button>
+                  </form>
+                )}
+              </div>
             </div>
           </div>
         </div>

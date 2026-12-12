@@ -3,7 +3,8 @@
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { HeartHandshake, ShieldCheck, Check, Sparkles, RefreshCw, AlertCircle, MapPin, LogOut, Edit3, UserCheck, Settings, Users } from "lucide-react";
+import { HeartHandshake, ShieldCheck, Check, Sparkles, RefreshCw, AlertCircle, MapPin, LogOut, Edit3, UserCheck, Settings, Users, Bell, Calendar } from "lucide-react";
+import { EventIdCard, type EventIdCardRegistration } from "@/components/events/EventIdCard";
 
 interface SupporterInterest {
   id: string;
@@ -57,6 +58,13 @@ export default function SupporterProfilePage() {
   const [allCategories, setAllCategories] = useState<{ id: string; displayName: string; description: string | null }[]>([]);
   const [selectedInterests, setSelectedInterests] = useState<string[]>([]);
 
+  // Devotee Events & Notifications
+  const [myRegistrations, setMyRegistrations] = useState<EventIdCardRegistration[]>([]);
+  const [myVolunteers, setMyVolunteers] = useState<{ id: string; sevaArea: string; status: string; event: { title: string; startDate: string; slug: string } }[]>([]);
+  const [myNotifications, setMyNotifications] = useState<{ id: string; title: string; body: string; isRead: boolean; createdAt: string }[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [cancellingRegNum, setCancellingRegNum] = useState<string | null>(null);
+
   useEffect(() => {
     async function loadData() {
       try {
@@ -91,11 +99,23 @@ export default function SupporterProfilePage() {
         setPreferredLanguage(s.preferredLanguage || "en");
         setSelectedInterests(s.interests.map((i) => i.interestId));
 
-        // 3. Categories fetch
-        const catRes = await fetch("/api/interests");
+        // 3. Categories fetch & My Events/Notifications fetch
+        const [catRes, myEvtRes] = await Promise.all([
+          fetch("/api/interests"),
+          fetch("/api/events/my"),
+        ]);
         const catData = await catRes.json();
         if (catData.success) {
           setAllCategories(catData.categories);
+        }
+        if (myEvtRes.ok) {
+          const myEvtData = await myEvtRes.json();
+          if (myEvtData.success) {
+            setMyRegistrations(myEvtData.registrations || []);
+            setMyVolunteers(myEvtData.volunteers || []);
+            setMyNotifications(myEvtData.notifications || []);
+            setUnreadCount(myEvtData.unreadNotificationsCount || 0);
+          }
         }
       } catch {
         setError("Failed to load profile data.");
@@ -514,6 +534,126 @@ export default function SupporterProfilePage() {
                     </span>
                   </div>
                 ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Devotee Notifications */}
+        {!isEditing && myNotifications.length > 0 && (
+          <div className="bg-white border border-spiritual-gold/25 rounded-md p-6 sm:p-8 shadow-sacred mt-6">
+            <div className="flex items-center justify-between border-b border-spiritual-sand/40 pb-4 mb-4">
+              <div className="flex items-center gap-2">
+                <Bell className="w-5 h-5 text-spiritual-gold" />
+                <h2 className="text-sm font-sans uppercase tracking-[0.16em] font-semibold text-spiritual-earth">
+                  Notifications {unreadCount > 0 && <span className="ml-1.5 px-2 py-0.5 text-[10px] rounded-full bg-[#8B263E] text-white">{unreadCount} new</span>}
+                </h2>
+              </div>
+              {unreadCount > 0 && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await fetch("/api/events/my/notifications/read", { method: "PATCH" });
+                    setUnreadCount(0);
+                    setMyNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+                  }}
+                  className="text-xs text-spiritual-gold hover:underline font-sans"
+                >
+                  Mark all read
+                </button>
+              )}
+            </div>
+            <div className="space-y-2">
+              {myNotifications.slice(0, 8).map((n) => (
+                <div
+                  key={n.id}
+                  className={`p-3 rounded border text-xs ${n.isRead ? "bg-spiritual-mist/30 border-spiritual-sand/40" : "bg-amber-50/70 border-spiritual-gold/50"}`}
+                >
+                  <div className="flex items-center justify-between">
+                    <strong className="text-spiritual-earth">{n.title}</strong>
+                    <span className="text-[10px] text-spiritual-stone/70">
+                      {new Date(n.createdAt).toLocaleDateString("en-IN", { month: "short", day: "numeric" })}
+                    </span>
+                  </div>
+                  <p className="text-spiritual-stone mt-0.5">{n.body}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Event ID Cards & Volunteer Applications */}
+        {!isEditing && (
+          <div className="bg-white border border-spiritual-gold/25 rounded-md p-6 sm:p-8 shadow-sacred mt-6 space-y-6">
+            <div className="flex items-center justify-between border-b border-spiritual-sand/40 pb-4">
+              <div className="flex items-center gap-2">
+                <Calendar className="w-5 h-5 text-spiritual-gold" />
+                <h2 className="text-sm font-sans uppercase tracking-[0.16em] font-semibold text-spiritual-earth">
+                  My Event Passes & ID Cards
+                </h2>
+              </div>
+              <Link href="/events" className="text-xs font-sans text-spiritual-gold hover:underline">
+                Browse Events →
+              </Link>
+            </div>
+
+            {myRegistrations.length === 0 ? (
+              <div className="text-center py-6 text-spiritual-stone/70 text-xs">
+                You have not registered for any upcoming events yet.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-4">
+                {myRegistrations.map((reg) => (
+                  <EventIdCard
+                    key={reg.id}
+                    reg={reg}
+                    cancellingId={cancellingRegNum}
+                    onCancel={async (regNum) => {
+                      if (!confirm(`Cancel registration ${regNum}?`)) return;
+                      setCancellingRegNum(regNum);
+                      try {
+                        const res = await fetch(`/api/events/registrations/${regNum}/cancel`, {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ reason: "Cancelled by devotee from profile" }),
+                        });
+                        const data = await res.json();
+                        if (res.ok && data.success) {
+                          setMyRegistrations((prev) =>
+                            prev.map((r) => (r.registrationNumber === regNum ? { ...r, status: "CANCELLED" } : r))
+                          );
+                        }
+                      } finally {
+                        setCancellingRegNum(null);
+                      }
+                    }}
+                  />
+                ))}
+              </div>
+            )}
+
+            {myVolunteers.length > 0 && (
+              <div className="pt-4 border-t border-spiritual-sand/40">
+                <h3 className="text-xs font-sans uppercase tracking-wider font-semibold text-spiritual-earth mb-3">
+                  My Event Volunteer Applications
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {myVolunteers.map((v) => (
+                    <div key={v.id} className="p-3 rounded border border-spiritual-sand/60 bg-spiritual-mist/30 text-xs flex items-center justify-between">
+                      <div>
+                        <strong className="text-spiritual-earth block">{v.event.title}</strong>
+                        <span className="text-spiritual-stone/80">Role: {v.sevaArea}</span>
+                      </div>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold ${
+                        v.status === "ASSIGNED" ? "bg-emerald-100 text-emerald-800" :
+                        v.status === "CANCELLED" ? "bg-rose-100 text-rose-800" :
+                        "bg-amber-100 text-amber-800"
+                      }`}>
+                        {v.status === "ASSIGNED" ? "APPROVED" : v.status}
+                      </span>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
           </div>

@@ -1,0 +1,259 @@
+const WEB_URL = "http://localhost:3000";
+const TRUSTED_ORIGIN = "http://localhost:3000";
+
+let passed = 0;
+let failed = 0;
+
+function check(cond, label, detail = "") {
+  if (cond) {
+    console.log(`PASS: ${label}`);
+    passed++;
+  } else {
+    console.error(`FAIL: ${label}${detail ? " -> " + detail : ""}`);
+    failed++;
+  }
+}
+
+function extractCookies(res) {
+  const setCookie = res.headers.getSetCookie ? res.headers.getSetCookie() : [];
+  if (setCookie.length === 0) {
+    const raw = res.headers.get("set-cookie");
+    if (raw) setCookie.push(raw);
+  }
+  return setCookie;
+}
+
+function cookieHeaderFrom(setCookies) {
+  return setCookies.map((c) => c.split(";")[0]).join("; ");
+}
+
+async function otpLogin(phone) {
+  const reqRes = await fetch(`${WEB_URL}/api/auth/otp/request`, {
+    method: "POST",
+    headers: { Origin: TRUSTED_ORIGIN, "Content-Type": "application/json" },
+    body: JSON.stringify({ phone, purpose: "LOGIN" }),
+  });
+  const reqData = await reqRes.json();
+  if (!reqRes.ok || !reqData.devOtp) {
+    throw new Error(`OTP request failed for ${phone}: ${reqData.error || reqRes.status}`);
+  }
+  const verRes = await fetch(`${WEB_URL}/api/auth/otp/verify`, {
+    method: "POST",
+    headers: { Origin: TRUSTED_ORIGIN, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      sessionFlowId: reqData.sessionFlowId,
+      challengeId: reqData.challengeId,
+      otpCode: reqData.devOtp,
+      purpose: "LOGIN",
+    }),
+  });
+  const cookie = cookieHeaderFrom(extractCookies(verRes));
+  if (!verRes.ok || !cookie) {
+    const errText = await verRes.text();
+    throw new Error(`OTP verify failed for ${phone} (${verRes.status}): ${errText}`);
+  }
+  return cookie;
+}
+
+async function run() {
+  console.log("=== Phase 7 Events + Small Fixes Verification ===\n");
+
+  // 1. Admin login
+  const adminLogin = await fetch(`${WEB_URL}/api/auth/admin/login`, {
+    method: "POST",
+    headers: { Origin: TRUSTED_ORIGIN, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      email: "admin@gurusthan.org",
+      password: process.env.ADMIN_TEST_PASSWORD || "GurusthanAdmin@2026",
+    }),
+  });
+  const adminCookie = cookieHeaderFrom(extractCookies(adminLogin));
+  check(adminLogin.status === 200 && Boolean(adminCookie), "Admin login via web proxy");
+
+  // 2. Small Fix 2: Admin audit log actor shows email, not System/Anonymous
+  const auditRes = await fetch(`${WEB_URL}/api/admin/audit?limit=15`, {
+    headers: { Cookie: adminCookie },
+  });
+  const auditJson = await auditRes.json();
+  const hasAdminActor = (auditJson.logs || []).some(
+    (l) => l.actorPhone === "admin@gurusthan.org" || l.actorEmail === "admin@gurusthan.org"
+  );
+  check(auditRes.status === 200 && hasAdminActor, "Small Fix 2: Audit log actor displays admin email");
+
+  // 3. Admin creates event as DRAFT -> Publishes -> verifies audit logs
+  const start = new Date(Date.now() + 7 * 86400000).toISOString();
+  const end = new Date(Date.now() + 7 * 86400000 + 3 * 3600000).toISOString();
+  const createRes = await fetch(`${WEB_URL}/api/events`, {
+    method: "POST",
+    headers: { Origin: TRUSTED_ORIGIN, Cookie: adminCookie, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      title: `Phase7 QA Event ${Date.now()}`,
+      category: "MEDITATION",
+      venue: "Main Pyramid Hall",
+      startDate: start,
+      endDate: end,
+      capacity: 1,
+      status: "DRAFT",
+      isPublic: true,
+    }),
+  });
+  const createJson = await createRes.json();
+  const eventId = createJson.event?.id;
+  check(createRes.status === 201 && Boolean(eventId), "Admin creates event in DRAFT", createJson.error);
+
+  const pubRes = await fetch(`${WEB_URL}/api/events/${eventId}`, {
+    method: "PATCH",
+    headers: { Origin: TRUSTED_ORIGIN, Cookie: adminCookie, "Content-Type": "application/json" },
+    body: JSON.stringify({ status: "PUBLISHED" }),
+  });
+  check(pubRes.status === 200, "Admin publishes event (EVENT_PUBLISHED)");
+
+  // 4. Devotee OTP login & register for event
+  const devoteePhone = `+919898${String(Date.now()).slice(-6)}`;
+  const devoteeCookie = await otpLogin(devoteePhone);
+  const supRegRes = await fetch(`${WEB_URL}/api/supporter/register`, {
+    method: "POST",
+    headers: { Origin: TRUSTED_ORIGIN, Cookie: devoteeCookie, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      firstName: "Phase7",
+      lastName: "Devotee",
+      city: "Tiruvannamalai",
+      stateProvince: "Tamil Nadu",
+      consentAccepted: true,
+      interestIds: [],
+    }),
+  });
+  check(supRegRes.status === 200 || supRegRes.status === 201, "Devotee supporter profile created");
+
+  const evtRegRes = await fetch(`${WEB_URL}/api/events/${eventId}/register`, {
+    method: "POST",
+    headers: { Origin: TRUSTED_ORIGIN, Cookie: devoteeCookie, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      participantName: "Phase7 Devotee",
+      contactPhone: devoteePhone,
+      city: "Tiruvannamalai",
+      attendeeCount: 1,
+    }),
+  });
+  const evtRegJson = await evtRegRes.json();
+  const regId = evtRegJson.registration?.id;
+  const regNumber = evtRegJson.registration?.registrationNumber;
+  check(
+    evtRegRes.status === 200 && evtRegJson.registration?.status === "CONFIRMED" && Boolean(regNumber),
+    "Devotee registers for event (CONFIRMED)",
+    evtRegJson.error
+  );
+
+  // 5. Duplicate registration blocked
+  const dupRegRes = await fetch(`${WEB_URL}/api/events/${eventId}/register`, {
+    method: "POST",
+    headers: { Origin: TRUSTED_ORIGIN, Cookie: devoteeCookie, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      participantName: "Phase7 Devotee",
+      contactPhone: devoteePhone,
+      attendeeCount: 1,
+    }),
+  });
+  check(dupRegRes.status === 409, `Duplicate event registration blocked (${dupRegRes.status})`);
+
+  // 6. Capacity full blocked (capacity=1 already used)
+  const fullRegRes = await fetch(`${WEB_URL}/api/events/${eventId}/register`, {
+    method: "POST",
+    headers: { Origin: TRUSTED_ORIGIN, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      participantName: "Overflow Devotee",
+      contactPhone: "+919900112233",
+      attendeeCount: 1,
+    }),
+  });
+  check(fullRegRes.status === 409, `Full capacity registration blocked (${fullRegRes.status})`);
+
+  // 7. GET /api/events/my returns ID card data & EVENT_REGISTRATION notification
+  const myEvtRes = await fetch(`${WEB_URL}/api/events/my`, {
+    headers: { Cookie: devoteeCookie },
+  });
+  const myEvtJson = await myEvtRes.json();
+  const hasPass = (myEvtJson.registrations || []).some((r) => r.registrationNumber === regNumber);
+  const hasRegNotif = (myEvtJson.notifications || []).some((n) => n.type === "EVENT_REGISTRATION");
+  check(myEvtRes.status === 200 && hasPass && hasRegNotif, "GET /api/events/my returns Event ID Card & notification");
+
+  // 8. Devotee volunteer signup + Admin approve + notification
+  const volRes = await fetch(`${WEB_URL}/api/events/${eventId}/volunteer`, {
+    method: "POST",
+    headers: { Origin: TRUSTED_ORIGIN, Cookie: devoteeCookie, "Content-Type": "application/json" },
+    body: JSON.stringify({ sevaArea: "Annadanam", availabilitySchedule: "Full Day" }),
+  });
+  const volJson = await volRes.json();
+  const volId = volJson.volunteer?.id;
+  check(volRes.status === 201 && volJson.volunteer?.status === "ENROLLED", "Devotee volunteer signup (ENROLLED)");
+
+  const approveVolRes = await fetch(`${WEB_URL}/api/admin/events/volunteers/${volId}`, {
+    method: "PATCH",
+    headers: { Origin: TRUSTED_ORIGIN, Cookie: adminCookie, "Content-Type": "application/json" },
+    body: JSON.stringify({ status: "ASSIGNED" }),
+  });
+  check(approveVolRes.status === 200, "Admin approves volunteer (ASSIGNED)");
+
+  const myEvtRes2 = await fetch(`${WEB_URL}/api/events/my`, { headers: { Cookie: devoteeCookie } });
+  const myEvtJson2 = await myEvtRes2.json();
+  const hasVolNotif = (myEvtJson2.notifications || []).some((n) => n.type === "VOLUNTEER_APPROVED");
+  check(hasVolNotif, "Devotee receives VOLUNTEER_APPROVED notification");
+
+  // 9. Admin Event Detail Registrations + QR Check-In + Undo Check-In
+  const adminRegsRes = await fetch(`${WEB_URL}/api/admin/events/${eventId}/registrations?search=${encodeURIComponent(regNumber)}`, {
+    headers: { Cookie: adminCookie },
+  });
+  const adminRegsJson = await adminRegsRes.json();
+  check(
+    adminRegsRes.status === 200 && adminRegsJson.capacityUsed === 1 && (adminRegsJson.registrations || []).length === 1,
+    "Admin event registrations search by QR ID & capacityUsed"
+  );
+
+  const checkInRes = await fetch(`${WEB_URL}/api/admin/events/registrations/${regNumber}/check-in`, {
+    method: "POST",
+    headers: { Origin: TRUSTED_ORIGIN, Cookie: adminCookie, "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "CHECK_IN" }),
+  });
+  const checkInJson = await checkInRes.json();
+  check(
+    checkInRes.status === 200 &&
+      checkInJson.registration?.status === "ATTENDED" &&
+      Boolean(checkInJson.registration?.checkedInAt) &&
+      checkInJson.registration?.checkedInBy?.email === "admin@gurusthan.org",
+    "Admin QR check-in records checkedInAt and checkedInBy email"
+  );
+
+  const undoRes = await fetch(`${WEB_URL}/api/admin/events/registrations/${regId}/check-in`, {
+    method: "POST",
+    headers: { Origin: TRUSTED_ORIGIN, Cookie: adminCookie, "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "UNDO" }),
+  });
+  const undoJson = await undoRes.json();
+  check(
+    undoRes.status === 200 && undoJson.registration?.status === "CONFIRMED" && !undoJson.registration?.checkedInAt,
+    "Admin undo check-in restores CONFIRMED"
+  );
+
+  // 10. Devotee cancels registration + Admin archives QA event
+  const cancelRes = await fetch(`${WEB_URL}/api/events/registrations/${regNumber}/cancel`, {
+    method: "POST",
+    headers: { Origin: TRUSTED_ORIGIN, Cookie: devoteeCookie, "Content-Type": "application/json" },
+    body: JSON.stringify({ reason: "Phase 7 QA cleanup" }),
+  });
+  check(cancelRes.status === 200, "Logged-in devotee cancels own registration");
+
+  const archRes = await fetch(`${WEB_URL}/api/events/${eventId}`, {
+    method: "PATCH",
+    headers: { Origin: TRUSTED_ORIGIN, Cookie: adminCookie, "Content-Type": "application/json" },
+    body: JSON.stringify({ status: "ARCHIVED" }),
+  });
+  check(archRes.status === 200, "Admin archives QA event (EVENT_ARCHIVED)");
+
+  console.log(`\n=== Phase 7 Summary: ${passed} passed, ${failed} failed ===`);
+  if (failed > 0) process.exit(1);
+}
+
+run().catch((err) => {
+  console.error("Fatal error:", err);
+  process.exit(1);
+});

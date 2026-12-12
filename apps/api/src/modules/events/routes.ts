@@ -9,7 +9,7 @@ import {
   normalizePhoneE164,
   dispatchSimulatedNotification,
 } from "../../lib/events";
-import { EventCategory, EventStatus, RegistrationStatus, NotificationChannel, Prisma } from "@prisma/client";
+import { EventCategory, EventStatus, RegistrationStatus, VolunteerStatus, NotificationChannel, Prisma } from "@prisma/client";
 
 export async function eventRoutes(app: FastifyInstance) {
   // GET /api/events
@@ -191,6 +191,245 @@ export async function eventRoutes(app: FastifyInstance) {
     }
   });
 
+  // GET /api/events/my (authenticated devotee's registrations, volunteer signups & notifications)
+  app.get("/api/events/my", async (request, reply) => {
+    try {
+      const session = getCurrentSession(request);
+      if (!session) {
+        return reply.code(401).send({ success: false, error: "Authentication required" });
+      }
+
+      const user = await prisma.userAccount.findUnique({
+        where: { id: session.userId, isActive: true },
+        include: {
+          supporterAccesses: {
+            where: { isActive: true },
+            include: {
+              supporter: {
+                select: { id: true, displayName: true, contactPhoneE164: true, city: true, stateProvince: true },
+              },
+            },
+          },
+          phoneAssociations: { select: { phoneE164: true } },
+        },
+      });
+
+      if (!user) {
+        return reply.code(401).send({ success: false, error: "User account not found" });
+      }
+
+      const supporterIds = user.supporterAccesses.map((a) => a.supporterId);
+      const phones = Array.from(
+        new Set([
+          ...user.phoneAssociations.map((p) => p.phoneE164),
+          ...user.supporterAccesses.map((a) => a.supporter.contactPhoneE164).filter((p): p is string => Boolean(p)),
+        ])
+      );
+
+      const orFilters: Prisma.EventRegistrationWhereInput[] = [];
+      if (supporterIds.length) orFilters.push({ supporterId: { in: supporterIds } });
+      if (phones.length) orFilters.push({ contactPhone: { in: phones } });
+
+      const volOrFilters: Prisma.EventVolunteerWhereInput[] = [];
+      if (supporterIds.length) volOrFilters.push({ supporterId: { in: supporterIds } });
+      if (phones.length) volOrFilters.push({ contactPhone: { in: phones } });
+
+      const [registrations, volunteers, notifications, unreadNotificationsCount] = await Promise.all([
+        orFilters.length
+          ? prisma.eventRegistration.findMany({
+              where: { OR: orFilters },
+              orderBy: { registeredAt: "desc" },
+              include: {
+                event: {
+                  select: {
+                    id: true,
+                    slug: true,
+                    title: true,
+                    category: true,
+                    venue: true,
+                    startDate: true,
+                    endDate: true,
+                    status: true,
+                  },
+                },
+                supporter: {
+                  select: { id: true, displayName: true, city: true, contactPhoneE164: true },
+                },
+              },
+            })
+          : [],
+        volOrFilters.length
+          ? prisma.eventVolunteer.findMany({
+              where: { OR: volOrFilters },
+              orderBy: { createdAt: "desc" },
+              include: {
+                event: {
+                  select: {
+                    id: true,
+                    slug: true,
+                    title: true,
+                    category: true,
+                    venue: true,
+                    startDate: true,
+                    endDate: true,
+                    status: true,
+                  },
+                },
+              },
+            })
+          : [],
+        prisma.notification.findMany({
+          where: { userId: user.id },
+          orderBy: { createdAt: "desc" },
+          take: 25,
+        }),
+        prisma.notification.count({
+          where: { userId: user.id, isRead: false },
+        }),
+      ]);
+
+      return reply.send({
+        success: true,
+        registrations: sanitizeBigInt(registrations),
+        volunteers: sanitizeBigInt(volunteers),
+        notifications: sanitizeBigInt(notifications),
+        unreadNotificationsCount,
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to load your event registrations";
+      return reply.code(500).send({ success: false, error: msg });
+    }
+  });
+
+  // PATCH /api/events/my/notifications/read
+  app.patch("/api/events/my/notifications/read", async (request, reply) => {
+    try {
+      const session = getCurrentSession(request);
+      if (!session) {
+        return reply.code(401).send({ success: false, error: "Authentication required" });
+      }
+      await prisma.notification.updateMany({
+        where: { userId: session.userId, isRead: false },
+        data: { isRead: true },
+      });
+      return reply.send({ success: true });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to mark notifications read";
+      return reply.code(500).send({ success: false, error: msg });
+    }
+  });
+
+  // POST /api/events/:idOrSlug/volunteer (logged-in devotee volunteer signup)
+  app.post("/api/events/:idOrSlug/volunteer", async (request, reply) => {
+    try {
+      const session = getCurrentSession(request);
+      if (!session) {
+        return reply.code(401).send({ success: false, error: "Please sign in to volunteer for this event." });
+      }
+
+      const { idOrSlug } = request.params as { idOrSlug: string };
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idOrSlug);
+      const event = await prisma.event.findFirst({
+        where: isUuid ? { OR: [{ id: idOrSlug }, { slug: idOrSlug }] } : { slug: idOrSlug },
+      });
+
+      if (!event) {
+        return reply.code(404).send({ success: false, error: "Event not found." });
+      }
+      if (event.status !== "PUBLISHED") {
+        return reply.code(400).send({ success: false, error: "Volunteer signups are only open for published events." });
+      }
+
+      const user = await prisma.userAccount.findUnique({
+        where: { id: session.userId, isActive: true },
+        include: {
+          supporterAccesses: {
+            where: { isActive: true },
+            orderBy: { grantedAt: "asc" },
+            include: { supporter: true },
+          },
+          phoneAssociations: { where: { isPrimary: true } },
+        },
+      });
+
+      if (!user) {
+        return reply.code(401).send({ success: false, error: "User account not found." });
+      }
+
+      const primarySupporter = user.supporterAccesses[0]?.supporter || null;
+      const primaryLeaderLink = primarySupporter
+        ? await prisma.supporterLeaderRelationship.findFirst({
+            where: { supporterId: primarySupporter.id, status: "ACTIVE" },
+            orderBy: { isPrimary: "desc" },
+            select: { leaderNodeId: true },
+          })
+        : null;
+      const body = (request.body || {}) as Record<string, unknown>;
+      const sevaArea = (body.sevaArea as string | undefined)?.trim();
+      const roleResponsibility = (body.roleResponsibility as string | undefined)?.trim();
+      const availabilitySchedule = (body.availabilitySchedule as string | undefined)?.trim();
+      const volunteerName =
+        (body.volunteerName as string | undefined)?.trim() ||
+        primarySupporter?.displayName ||
+        "Devotee Volunteer";
+      const rawPhone =
+        (body.contactPhone as string | undefined)?.trim() ||
+        primarySupporter?.contactPhoneE164 ||
+        user.phoneAssociations[0]?.phoneE164 ||
+        "";
+
+      if (!sevaArea) {
+        return reply.code(400).send({ success: false, error: "Please select a Seva role / area." });
+      }
+      const normalizedPhone = normalizePhoneE164(rawPhone);
+      if (!normalizedPhone || normalizedPhone.length < 10) {
+        return reply.code(400).send({ success: false, error: "A valid phone number is required to volunteer." });
+      }
+
+      const existing = await prisma.eventVolunteer.findUnique({
+        where: { uq_event_volunteer_phone: { eventId: event.id, contactPhone: normalizedPhone } },
+      });
+      if (existing) {
+        return reply.code(409).send({
+          success: false,
+          error: `You have already signed up to volunteer for this event (status: ${existing.status}).`,
+        });
+      }
+
+      const volunteer = await prisma.eventVolunteer.create({
+        data: {
+          eventId: event.id,
+          supporterId: primarySupporter?.id || null,
+          assignedLeaderId: primaryLeaderLink?.leaderNodeId || null,
+          volunteerName,
+          contactPhone: normalizedPhone,
+          contactEmail: primarySupporter?.contactEmail || user.email || null,
+          sevaArea,
+          roleResponsibility: roleResponsibility || null,
+          availabilitySchedule: availabilitySchedule || null,
+          status: VolunteerStatus.ENROLLED,
+        },
+      });
+
+      await recordAuditLog({
+        actorUserId: session.userId,
+        action: "VOLUNTEER_SELF_ENROLLED",
+        targetEntity: "EventVolunteer",
+        targetId: volunteer.id,
+        sanitizedDiff: { eventId: event.id, sevaArea, volunteerName },
+      });
+
+      return reply.code(201).send({
+        success: true,
+        volunteer: sanitizeBigInt(volunteer),
+        message: "Thank you for offering Seva. Your volunteer request is pending admin approval.",
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to submit volunteer signup";
+      return reply.code(500).send({ success: false, error: msg });
+    }
+  });
+
   // GET /api/events/:idOrSlug
   app.get("/api/events/:idOrSlug", async (request, reply) => {
     try {
@@ -313,9 +552,18 @@ export async function eventRoutes(app: FastifyInstance) {
         data: updateData,
       });
 
+      const auditAction =
+        body.status === "PUBLISHED" && existing.status !== "PUBLISHED"
+          ? "EVENT_PUBLISHED"
+          : body.status === "ARCHIVED" && existing.status !== "ARCHIVED"
+          ? "EVENT_ARCHIVED"
+          : body.status === "CANCELLED" && existing.status !== "CANCELLED"
+          ? "EVENT_CANCELLED"
+          : "EVENT_UPDATED";
+
       await recordAuditLog({
         actorUserId: session.userId,
-        action: "EVENT_UPDATED",
+        action: auditAction,
         targetEntity: "Event",
         targetId: existing.id,
         sanitizedDiff: updateData,
@@ -452,14 +700,38 @@ export async function eventRoutes(app: FastifyInstance) {
       }
 
       const currentConfirmedAttendees = event.registrations.reduce((acc, r) => acc + r.attendeeCount, 0);
-      let assignedStatus: RegistrationStatus = RegistrationStatus.CONFIRMED;
       if (event.capacity > 0 && currentConfirmedAttendees + attendees > event.capacity) {
-        assignedStatus = RegistrationStatus.WAITLISTED;
+        return reply.code(409).send({
+          success: false,
+          error: "This event has reached full capacity. Registrations are closed.",
+        });
+      }
+      const assignedStatus: RegistrationStatus = RegistrationStatus.CONFIRMED;
+
+      const session = getCurrentSession(request);
+      let sessionSupporterId: string | null = null;
+      if (session) {
+        const access = await prisma.accountSupporterAccess.findFirst({
+          where: { userAccountId: session.userId, isActive: true },
+          orderBy: { grantedAt: "asc" },
+          select: { supporterId: true },
+        });
+        sessionSupporterId = access?.supporterId || null;
       }
 
       const matchingSupporter = await prisma.supporter.findFirst({
-        where: { contactPhoneE164: normalizedPhone, profileStatus: "ACTIVE" },
-        select: { id: true },
+        where: sessionSupporterId
+          ? { id: sessionSupporterId, profileStatus: "ACTIVE" }
+          : { contactPhoneE164: normalizedPhone, profileStatus: "ACTIVE" },
+        select: {
+          id: true,
+          leaderLinks: {
+            where: { status: "ACTIVE" },
+            orderBy: { isPrimary: "desc" },
+            take: 1,
+            select: { leaderNode: { select: { supporterId: true } } },
+          },
+        },
       });
 
       const regNumber = generateRegistrationNumber();
@@ -530,6 +802,7 @@ export async function eventRoutes(app: FastifyInstance) {
       }
 
       await recordAuditLog({
+        actorUserId: session?.userId || null,
         action: "EVENT_REGISTERED",
         targetEntity: "EventRegistration",
         targetId: registration.id,
@@ -541,6 +814,51 @@ export async function eventRoutes(app: FastifyInstance) {
           participantName: registration.participantName,
         },
       });
+
+      // In-app notifications for devotee and their assigned leader
+      const devoteeUserId =
+        session?.userId ||
+        (matchingSupporter
+          ? (
+              await prisma.accountSupporterAccess.findFirst({
+                where: { supporterId: matchingSupporter.id, accessType: "PRIMARY_OWNER", isActive: true },
+                select: { userAccountId: true },
+              })
+            )?.userAccountId
+          : null);
+
+      if (devoteeUserId) {
+        await prisma.notification.create({
+          data: {
+            userId: devoteeUserId,
+            type: "EVENT_REGISTRATION",
+            title: "Event Registration Confirmed",
+            body: `Your registration (${registration.registrationNumber}) for "${event.title}" is confirmed.`,
+          },
+        });
+      }
+
+      const leaderSupporterId = matchingSupporter?.leaderLinks?.[0]?.leaderNode?.supporterId;
+      if (leaderSupporterId) {
+        const leaderAcct = await prisma.accountSupporterAccess.findFirst({
+          where: {
+            supporterId: leaderSupporterId,
+            accessType: "PRIMARY_OWNER",
+            isActive: true,
+          },
+          select: { userAccountId: true },
+        });
+        if (leaderAcct && leaderAcct.userAccountId !== devoteeUserId) {
+          await prisma.notification.create({
+            data: {
+              userId: leaderAcct.userAccountId,
+              type: "SUPPORTER_EVENT_REGISTRATION",
+              title: "Supporter Registered for Event",
+              body: `${registration.participantName} registered for "${event.title}" (${registration.registrationNumber}).`,
+            },
+          });
+        }
+      }
 
       return reply.send({
         success: true,
@@ -572,15 +890,7 @@ export async function eventRoutes(app: FastifyInstance) {
 
       const session = getCurrentSession(request);
       let isAdmin = false;
-
-      if (session) {
-        const user = await prisma.userAccount.findUnique({
-          where: { id: session.userId, isActive: true },
-          include: { userRoles: true },
-        });
-        const roles = user?.userRoles.map((r) => r.roleId) || [];
-        isAdmin = roles.includes("ADMIN") || roles.includes("LEAD");
-      }
+      let isOwner = false;
 
       const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(regNumberOrId);
       const registration = await prisma.eventRegistration.findFirst({
@@ -594,11 +904,31 @@ export async function eventRoutes(app: FastifyInstance) {
         return reply.code(404).send({ success: false, error: "Registration not found." });
       }
 
+      if (session) {
+        const user = await prisma.userAccount.findUnique({
+          where: { id: session.userId, isActive: true },
+          include: {
+            userRoles: true,
+            supporterAccesses: { where: { isActive: true }, select: { supporterId: true } },
+            phoneAssociations: { select: { phoneE164: true } },
+          },
+        });
+        const roles = user?.userRoles.map((r) => r.roleId) || [];
+        isAdmin = roles.includes("ADMIN") || roles.includes("LEAD");
+        if (user) {
+          const supporterIds = user.supporterAccesses.map((a) => a.supporterId);
+          const phones = user.phoneAssociations.map((p) => p.phoneE164);
+          isOwner =
+            (Boolean(registration.supporterId) && supporterIds.includes(registration.supporterId!)) ||
+            phones.includes(registration.contactPhone);
+        }
+      }
+
       if (registration.status === "CANCELLED") {
         return reply.code(400).send({ success: false, error: "Registration is already cancelled." });
       }
 
-      if (!isAdmin) {
+      if (!isAdmin && !isOwner) {
         if (!phone) {
           return reply.code(401).send({
             success: false,
