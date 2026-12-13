@@ -53,7 +53,7 @@ export default function SupporterRegisterPage() {
     async function init() {
       try {
         // 1. Check Session
-        const sessionRes = await fetch("/api/auth/session");
+        const sessionRes = await fetch("/api/auth/session?scope=user", { cache: "no-store" });
         const sessionData = await sessionRes.json();
 
         if (!sessionData.authenticated) {
@@ -258,7 +258,11 @@ export default function SupporterRegisterPage() {
                     <button
                       type="button"
                       onClick={async () => {
-                        await fetch("/api/auth/logout", { method: "POST" });
+                        await fetch("/api/auth/logout", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ scope: "user" }),
+                        });
                         router.push("/connect");
                       }}
                       className="text-[10px] font-sans uppercase tracking-wider text-spiritual-goldDark hover:underline font-semibold shrink-0 ml-1"
@@ -272,7 +276,11 @@ export default function SupporterRegisterPage() {
                     <button
                       type="button"
                       onClick={async () => {
-                        await fetch("/api/auth/logout", { method: "POST" });
+                        await fetch("/api/auth/logout", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ scope: "user" }),
+                        });
                         router.push("/connect");
                       }}
                       className="px-2.5 py-1 rounded bg-[#231812] text-[#FBF8F3] text-[10px] uppercase tracking-wider font-semibold shrink-0"

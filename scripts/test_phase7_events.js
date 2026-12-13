@@ -47,7 +47,11 @@ async function otpLogin(phone) {
       purpose: "LOGIN",
     }),
   });
-  const cookie = cookieHeaderFrom(extractCookies(verRes));
+  const verSetCookies = extractCookies(verRes);
+  if (process.env.PRINT_COOKIES !== "0") {
+    console.log("OTP Verify Set-Cookie:", verSetCookies);
+  }
+  const cookie = cookieHeaderFrom(verSetCookies);
   if (!verRes.ok || !cookie) {
     const errText = await verRes.text();
     throw new Error(`OTP verify failed for ${phone} (${verRes.status}): ${errText}`);
@@ -67,8 +71,15 @@ async function run() {
       password: process.env.ADMIN_TEST_PASSWORD || "GurusthanAdmin@2026",
     }),
   });
-  const adminCookie = cookieHeaderFrom(extractCookies(adminLogin));
-  check(adminLogin.status === 200 && Boolean(adminCookie), "Admin login via web proxy");
+  const adminSetCookies = extractCookies(adminLogin);
+  console.log("Admin Login Set-Cookie:", adminSetCookies);
+  let adminCookie = cookieHeaderFrom(adminSetCookies);
+  check(
+    adminLogin.status === 200 &&
+      adminCookie.includes("gurusthan_admin_session=") &&
+      !adminCookie.includes("gurusthan_session="),
+    "Admin login sets gurusthan_admin_session only (Path=/)"
+  );
 
   // 2. Small Fix 2: Admin audit log actor shows email, not System/Anonymous
   const auditRes = await fetch(`${WEB_URL}/api/admin/audit?limit=15`, {
@@ -110,7 +121,7 @@ async function run() {
 
   // 4. Devotee OTP login & register for event
   const devoteePhone = `+919898${String(Date.now()).slice(-6)}`;
-  const devoteeCookie = await otpLogin(devoteePhone);
+  let devoteeCookie = await otpLogin(devoteePhone);
   const supRegRes = await fetch(`${WEB_URL}/api/supporter/register`, {
     method: "POST",
     headers: { Origin: TRUSTED_ORIGIN, Cookie: devoteeCookie, "Content-Type": "application/json" },
@@ -265,11 +276,72 @@ async function run() {
     headers: { Cookie: dualCookie },
   });
   check(
-    adminSessJson.user?.roles?.includes("ADMIN") &&
+    adminSessJson.authenticated === true &&
+      adminSessJson.user?.roles?.includes("ADMIN") &&
+      userSessJson.authenticated === true &&
       !userSessJson.user?.roles?.includes("ADMIN") &&
       adminStatsDual.status === 200,
-    "Fix 5: Devotee login cookie does not overwrite Admin session in same browser"
+    "Fix 5: Same cookie jar -> scope=admin is ADMIN, scope=user is devotee, admin API succeeds"
   );
+
+  // Devotee logout (default scope) must NOT invalidate Admin session
+  const devLogoutRes = await fetch(`${WEB_URL}/api/auth/logout`, {
+    method: "POST",
+    headers: { Origin: TRUSTED_ORIGIN, Cookie: dualCookie, "Content-Type": "application/json" },
+    body: JSON.stringify({}),
+  });
+  const devLogoutCookies = extractCookies(devLogoutRes);
+  const adminAfterDevLogout = await fetch(`${WEB_URL}/api/auth/session?scope=admin`, {
+    headers: { Cookie: adminCookie },
+  });
+  const adminAfterDevLogoutJson = await adminAfterDevLogout.json();
+  const adminStatsAfterDevLogout = await fetch(`${WEB_URL}/api/admin/stats`, {
+    headers: { Cookie: adminCookie },
+  });
+  check(
+    devLogoutRes.status === 200 &&
+      !devLogoutCookies.some((c) => c.startsWith("gurusthan_admin_session=")) &&
+      adminAfterDevLogoutJson.authenticated === true &&
+      adminAfterDevLogoutJson.user?.roles?.includes("ADMIN") &&
+      adminStatsAfterDevLogout.status === 200,
+    "Fix 5: Devotee logout leaves Admin session & admin API working"
+  );
+
+  // Re-login devotee, then Admin logout (scope: admin) must NOT invalidate Devotee session
+  const devoteeCookie2 = await otpLogin(devoteePhone);
+  const dualCookie2 = `${adminCookie}; ${devoteeCookie2}`;
+  const admLogoutRes = await fetch(`${WEB_URL}/api/auth/logout`, {
+    method: "POST",
+    headers: { Origin: TRUSTED_ORIGIN, Cookie: dualCookie2, "Content-Type": "application/json" },
+    body: JSON.stringify({ scope: "admin" }),
+  });
+  const admLogoutCookies = extractCookies(admLogoutRes);
+  const devAfterAdmLogout = await fetch(`${WEB_URL}/api/auth/session?scope=user`, {
+    headers: { Cookie: devoteeCookie2 },
+  });
+  const devAfterAdmLogoutJson = await devAfterAdmLogout.json();
+  const devProfileAfterAdmLogout = await fetch(`${WEB_URL}/api/supporter/profile`, {
+    headers: { Cookie: devoteeCookie2 },
+  });
+  check(
+    admLogoutRes.status === 200 &&
+      !admLogoutCookies.some((c) => c.startsWith("gurusthan_session=")) &&
+      devAfterAdmLogoutJson.authenticated === true &&
+      devProfileAfterAdmLogout.status === 200,
+    "Fix 5: Admin logout leaves Devotee session & profile API working"
+  );
+
+  // Re-login admin for remaining cleanup steps
+  const adminLoginCleanup = await fetch(`${WEB_URL}/api/auth/admin/login`, {
+    method: "POST",
+    headers: { Origin: TRUSTED_ORIGIN, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      email: "admin@gurusthan.org",
+      password: process.env.ADMIN_TEST_PASSWORD || "GurusthanAdmin@2026",
+    }),
+  });
+  adminCookie = cookieHeaderFrom(extractCookies(adminLoginCleanup));
+  devoteeCookie = devoteeCookie2;
 
   const undoRes = await fetch(`${WEB_URL}/api/admin/events/registrations/${regId}/check-in`, {
     method: "POST",

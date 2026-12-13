@@ -69,7 +69,7 @@ export default function SupporterProfilePage() {
     async function loadData() {
       try {
         // 1. Session check
-        const sessionRes = await fetch("/api/auth/session?scope=user");
+        const sessionRes = await fetch("/api/auth/session?scope=user", { cache: "no-store" });
         const sessionData = await sessionRes.json();
 
         if (!sessionData.authenticated) {

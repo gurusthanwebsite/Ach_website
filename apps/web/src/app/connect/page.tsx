@@ -28,7 +28,7 @@ export default function ConnectLoginPage() {
     }
     async function checkExistingSession() {
       try {
-        const res = await fetch("/api/auth/session");
+        const res = await fetch("/api/auth/session?scope=user", { cache: "no-store" });
         const data = await res.json();
         if (data.authenticated) {
           if (data.hasSupporterProfile) {

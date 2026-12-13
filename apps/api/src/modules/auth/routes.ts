@@ -413,15 +413,28 @@ export async function authRoutes(app: FastifyInstance) {
   // POST /api/auth/logout
   app.post("/api/auth/logout", async (request, reply) => {
     const body = ((request.body || {}) as Record<string, unknown>);
-    const scope = body.scope === "admin" ? "admin" : body.scope === "user" ? "user" : undefined;
-    const session = getCurrentSession(request, scope);
-    if (session?.sid) {
-      await prisma.userSession.updateMany({
-        where: { id: session.sid, revokedAt: null },
-        data: { revokedAt: new Date(), revokedByUserId: session.userId },
-      }).catch(() => {});
+    const scope = body.scope === "admin" ? "admin" : body.scope === "all" ? "all" : "user";
+    if (scope === "all") {
+      for (const s of ["admin", "user"] as const) {
+        const sess = getCurrentSession(request, s);
+        if (sess?.sid) {
+          await prisma.userSession.updateMany({
+            where: { id: sess.sid, revokedAt: null },
+            data: { revokedAt: new Date(), revokedByUserId: sess.userId },
+          }).catch(() => {});
+        }
+      }
+      clearSessionCookie(reply, "all");
+    } else {
+      const session = getCurrentSession(request, scope);
+      if (session?.sid) {
+        await prisma.userSession.updateMany({
+          where: { id: session.sid, revokedAt: null },
+          data: { revokedAt: new Date(), revokedByUserId: session.userId },
+        }).catch(() => {});
+      }
+      clearSessionCookie(reply, scope);
     }
-    clearSessionCookie(reply, scope);
     return reply.send({ success: true, message: "Logged out successfully." });
   });
 

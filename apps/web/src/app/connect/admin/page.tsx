@@ -523,7 +523,7 @@ export default function StandaloneAdminDashboard() {
       setRefreshing(true);
 
       // Verify Session
-      const sessionRes = await fetch("/api/auth/session?scope=admin");
+      const sessionRes = await fetch("/api/auth/session?scope=admin", { cache: "no-store" });
       const sessionData = await sessionRes.json();
 
       if (!sessionData.authenticated) {

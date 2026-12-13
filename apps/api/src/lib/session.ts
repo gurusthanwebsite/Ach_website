@@ -77,7 +77,7 @@ export async function createDbSessionCookie(
 /**
  * Clears the session cookie(s) on logout.
  */
-export function clearSessionCookie(reply: FastifyReply, scope?: "admin" | "user"): void {
+export function clearSessionCookie(reply: FastifyReply, scope: "admin" | "user" | "all" = "user"): void {
   const opts = {
     path: "/",
     ...(env.cookieDomain ? { domain: env.cookieDomain } : {}),
@@ -86,12 +86,12 @@ export function clearSessionCookie(reply: FastifyReply, scope?: "admin" | "user"
     reply.clearCookie(ADMIN_SESSION_COOKIE_NAME, opts);
     return;
   }
-  if (scope === "user") {
+  if (scope === "all") {
     reply.clearCookie(SESSION_COOKIE_NAME, opts);
+    reply.clearCookie(ADMIN_SESSION_COOKIE_NAME, opts);
     return;
   }
   reply.clearCookie(SESSION_COOKIE_NAME, opts);
-  reply.clearCookie(ADMIN_SESSION_COOKIE_NAME, opts);
 }
 
 function isAdminEndpoint(request: FastifyRequest): boolean {
