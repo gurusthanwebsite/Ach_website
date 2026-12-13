@@ -54,7 +54,7 @@ export async function eventRoutes(app: FastifyInstance) {
           status: true,
           featuredImage: true,
           registrations: {
-            where: { status: "CONFIRMED" },
+            where: { status: { in: ["CONFIRMED", "ATTENDED"] } },
             select: { attendeeCount: true },
           },
         },
@@ -450,7 +450,7 @@ export async function eventRoutes(app: FastifyInstance) {
       }
 
       const confirmedAttendees = event.registrations
-        .filter((r) => r.status === "CONFIRMED")
+        .filter((r) => r.status === "CONFIRMED" || r.status === "ATTENDED")
         .reduce((acc, r) => acc + r.attendeeCount, 0);
       const waitlistedAttendees = event.registrations
         .filter((r) => r.status === "WAITLISTED")
@@ -645,7 +645,7 @@ export async function eventRoutes(app: FastifyInstance) {
       const event = await prisma.event.findFirst({
         where: isUuid ? { OR: [{ id: idOrSlug }, { slug: idOrSlug }] } : { slug: idOrSlug },
         include: {
-          registrations: { where: { status: "CONFIRMED" }, select: { attendeeCount: true } },
+          registrations: { where: { status: { in: ["CONFIRMED", "ATTENDED"] } }, select: { attendeeCount: true } },
         },
       });
 

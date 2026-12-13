@@ -10,7 +10,7 @@ import {
   hashPassword,
 } from "../../lib/crypto";
 import { sendOtpSms } from "../../lib/sms";
-import { createDbSessionCookie, clearSessionCookie, getCurrentSession, getCurrentUser } from "../../lib/session";
+import { createDbSessionCookie, clearSessionCookie, getCurrentSession, getCurrentUser, ADMIN_SESSION_COOKIE_NAME } from "../../lib/session";
 import { recordAuditLog } from "../../lib/audit";
 import { sanitizeBigInt } from "../../lib/bigint";
 import { getClientIp, getUserAgent } from "../../middleware/auth";
@@ -377,6 +377,7 @@ export async function authRoutes(app: FastifyInstance) {
       await createDbSessionCookie(reply, user.id, identifier, roles, {
         ipAddress: getClientIp(request),
         userAgent: getUserAgent(request),
+        cookieName: ADMIN_SESSION_COOKIE_NAME,
       });
 
       await prisma.loginAttempt.create({
@@ -411,14 +412,16 @@ export async function authRoutes(app: FastifyInstance) {
 
   // POST /api/auth/logout
   app.post("/api/auth/logout", async (request, reply) => {
-    const session = getCurrentSession(request);
+    const body = ((request.body || {}) as Record<string, unknown>);
+    const scope = body.scope === "admin" ? "admin" : body.scope === "user" ? "user" : undefined;
+    const session = getCurrentSession(request, scope);
     if (session?.sid) {
       await prisma.userSession.updateMany({
         where: { id: session.sid, revokedAt: null },
         data: { revokedAt: new Date(), revokedByUserId: session.userId },
       }).catch(() => {});
     }
-    clearSessionCookie(reply);
+    clearSessionCookie(reply, scope);
     return reply.send({ success: true, message: "Logged out successfully." });
   });
 
@@ -570,7 +573,9 @@ export async function authRoutes(app: FastifyInstance) {
   // GET /api/auth/session
   app.get("/api/auth/session", async (request, reply) => {
     try {
-      const user = await getCurrentUser(request);
+      const query = (request.query || {}) as Record<string, string | undefined>;
+      const scope = query.scope === "admin" ? "admin" : query.scope === "user" ? "user" : undefined;
+      const user = await getCurrentUser(request, scope);
       if (!user) {
         return reply.send({ authenticated: false, user: null });
       }

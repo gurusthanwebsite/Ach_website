@@ -69,7 +69,7 @@ export default function SupporterProfilePage() {
     async function loadData() {
       try {
         // 1. Session check
-        const sessionRes = await fetch("/api/auth/session");
+        const sessionRes = await fetch("/api/auth/session?scope=user");
         const sessionData = await sessionRes.json();
 
         if (!sessionData.authenticated) {
@@ -177,7 +177,11 @@ export default function SupporterProfilePage() {
 
   const handleLogout = async () => {
     try {
-      await fetch("/api/auth/logout", { method: "POST" });
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scope: "user" }),
+      });
       router.push("/connect");
     } catch {
       router.push("/connect");

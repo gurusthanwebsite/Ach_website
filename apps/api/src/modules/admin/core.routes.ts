@@ -332,7 +332,15 @@ export async function adminCoreRoutes(app: FastifyInstance) {
             actorPhone: log.actor?.email || log.actor?.phoneAssociations[0]?.phoneE164 || "System/Anonymous",
             actorEmail: log.actor?.email || null,
           })),
-          availableActions: distinctActions.map((a) => a.action),
+          availableActions: Array.from(
+            new Set([
+              ...distinctActions.map((a) => a.action),
+              "VOLUNTEER_APPROVED",
+              "VOLUNTEER_REJECTED",
+              "EVENT_REGISTRATION_CHECKED_IN",
+              "EVENT_REGISTRATION_CHECKIN_UNDONE",
+            ])
+          ).sort(),
           pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
         })
       );

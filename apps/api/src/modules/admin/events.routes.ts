@@ -138,7 +138,9 @@ export async function adminEventRoutes(app: FastifyInstance) {
       ]);
 
       const items = events.map((evt) => {
-        const confirmedCount = evt.registrations.filter((r) => r.status === "CONFIRMED").reduce((sum, r) => sum + r.attendeeCount, 0);
+        const confirmedCount = evt.registrations
+          .filter((r) => r.status === "CONFIRMED" || r.status === "ATTENDED")
+          .reduce((sum, r) => sum + r.attendeeCount, 0);
         const waitlistCount = evt.registrations.filter((r) => r.status === "WAITLISTED").reduce((sum, r) => sum + r.attendeeCount, 0);
         const attendedCount = evt.registrations.filter((r) => r.status === "ATTENDED").reduce((sum, r) => sum + r.attendeeCount, 0);
         const totalDonationsPaisa =

@@ -223,6 +223,54 @@ async function run() {
     "Admin QR check-in records checkedInAt and checkedInBy email"
   );
 
+  // Fix 2: Event Directory attendees count includes ATTENDED registrations
+  const dirRes = await fetch(`${WEB_URL}/api/admin/events?eventId=${eventId}`, {
+    headers: { Cookie: adminCookie },
+  });
+  const dirJson = await dirRes.json();
+  const dirEvt = (dirJson.data || [])[0];
+  check(
+    dirRes.status === 200 && dirEvt?.stats?.confirmedAttendees === 1 && dirEvt?.stats?.attendedCount === 1,
+    "Fix 2: Event Directory attendees count includes ATTENDED registrations"
+  );
+
+  // Fix 1: Audit filter list & actor for VOLUNTEER_APPROVED / EVENT_REGISTRATION_CHECKED_IN / etc.
+  const auditAfterRes = await fetch(`${WEB_URL}/api/admin/audit?limit=15`, {
+    headers: { Cookie: adminCookie },
+  });
+  const auditAfterJson = await auditAfterRes.json();
+  const avail = auditAfterJson.availableActions || [];
+  const hasAllAuditFilters =
+    avail.includes("VOLUNTEER_APPROVED") &&
+    avail.includes("VOLUNTEER_REJECTED") &&
+    avail.includes("EVENT_REGISTRATION_CHECKED_IN") &&
+    avail.includes("EVENT_REGISTRATION_CHECKIN_UNDONE");
+  const checkInAudit = (auditAfterJson.logs || []).find((l) => l.action === "EVENT_REGISTRATION_CHECKED_IN");
+  check(
+    hasAllAuditFilters && checkInAudit?.actorEmail === "admin@gurusthan.org",
+    "Fix 1: Audit filter includes volunteer/check-in actions & records admin actor"
+  );
+
+  // Fix 5: Same-browser dual-cookie isolation (admin cookie + devotee cookie)
+  const dualCookie = `${adminCookie}; ${devoteeCookie}`;
+  const adminSessRes = await fetch(`${WEB_URL}/api/auth/session?scope=admin`, {
+    headers: { Cookie: dualCookie },
+  });
+  const adminSessJson = await adminSessRes.json();
+  const userSessRes = await fetch(`${WEB_URL}/api/auth/session?scope=user`, {
+    headers: { Cookie: dualCookie },
+  });
+  const userSessJson = await userSessRes.json();
+  const adminStatsDual = await fetch(`${WEB_URL}/api/admin/stats`, {
+    headers: { Cookie: dualCookie },
+  });
+  check(
+    adminSessJson.user?.roles?.includes("ADMIN") &&
+      !userSessJson.user?.roles?.includes("ADMIN") &&
+      adminStatsDual.status === 200,
+    "Fix 5: Devotee login cookie does not overwrite Admin session in same browser"
+  );
+
   const undoRes = await fetch(`${WEB_URL}/api/admin/events/registrations/${regId}/check-in`, {
     method: "POST",
     headers: { Origin: TRUSTED_ORIGIN, Cookie: adminCookie, "Content-Type": "application/json" },
@@ -248,6 +296,18 @@ async function run() {
     body: JSON.stringify({ status: "ARCHIVED" }),
   });
   check(archRes.status === 200, "Admin archives QA event (EVENT_ARCHIVED)");
+
+  // Clean up test sessions
+  await fetch(`${WEB_URL}/api/auth/logout`, {
+    method: "POST",
+    headers: { Origin: TRUSTED_ORIGIN, Cookie: adminCookie, "Content-Type": "application/json" },
+    body: JSON.stringify({ scope: "admin" }),
+  });
+  await fetch(`${WEB_URL}/api/auth/logout`, {
+    method: "POST",
+    headers: { Origin: TRUSTED_ORIGIN, Cookie: devoteeCookie, "Content-Type": "application/json" },
+    body: JSON.stringify({ scope: "user" }),
+  });
 
   console.log(`\n=== Phase 7 Summary: ${passed} passed, ${failed} failed ===`);
   if (failed > 0) process.exit(1);

@@ -263,7 +263,7 @@ export default function LeaderDashboardPage() {
   const loadLeaderDashboard = useCallback(async () => {
     try {
       setRefreshing(true);
-      const res = await fetch("/api/leader/dashboard");
+      const res = await fetch("/api/leader/dashboard", { cache: "no-store" });
       const json = await res.json();
 
       if (!res.ok || !json.success) {
@@ -291,6 +291,12 @@ export default function LeaderDashboardPage() {
 
   useEffect(() => {
     loadLeaderDashboard();
+  }, [loadLeaderDashboard]);
+
+  useEffect(() => {
+    const onFocus = () => loadLeaderDashboard();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
   }, [loadLeaderDashboard]);
 
   const openAssignModal = async (defaultLeaderNodeId?: string) => {
@@ -348,7 +354,11 @@ export default function LeaderDashboardPage() {
   };
 
   const handleLogout = async () => {
-    await fetch("/api/auth/logout", { method: "POST" });
+    await fetch("/api/auth/logout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ scope: "user" }),
+    });
     setData(null);
     setNeedsAuth(true);
     setLoginStep("phone");
@@ -1345,7 +1355,7 @@ export default function LeaderDashboardPage() {
                 <p className="text-xs text-[#735D4F]">Track volunteer check-in, attendance, and completion</p>
               </div>
               <div className="flex items-center gap-1.5 overflow-x-auto text-xs">
-                {["ALL", "APPLIED", "CONFIRMED", "CHECKED_IN", "COMPLETED"].map((st) => (
+                {["ALL", "ENROLLED", "ASSIGNED", "CHECKED_IN", "COMPLETED", "CANCELLED"].map((st) => (
                   <button
                     key={st}
                     onClick={() => setVolunteerFilter(st)}

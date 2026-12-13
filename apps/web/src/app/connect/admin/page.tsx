@@ -523,7 +523,7 @@ export default function StandaloneAdminDashboard() {
       setRefreshing(true);
 
       // Verify Session
-      const sessionRes = await fetch("/api/auth/session");
+      const sessionRes = await fetch("/api/auth/session?scope=admin");
       const sessionData = await sessionRes.json();
 
       if (!sessionData.authenticated) {
@@ -850,7 +850,11 @@ export default function StandaloneAdminDashboard() {
   });
 
   const handleLogout = async () => {
-    await fetch("/api/auth/logout", { method: "POST" });
+    await fetch("/api/auth/logout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ scope: "admin" }),
+    });
     setAdminRoles([]);
     setError("AUTHENTICATION_REQUIRED");
   };
@@ -1507,7 +1511,11 @@ export default function StandaloneAdminDashboard() {
             <div className="pt-2 flex flex-col gap-3 font-sans text-center">
               <button
                 onClick={async () => {
-                  await fetch("/api/auth/logout", { method: "POST" });
+                  await fetch("/api/auth/logout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ scope: "admin" }),
+    });
                   setAdminRoles([]);
                   setError("AUTHENTICATION_REQUIRED");
                 }}
@@ -1845,9 +1853,6 @@ export default function StandaloneAdminDashboard() {
                 <Calendar className="w-4 h-4 text-[#947228] shrink-0" />
                 <span>Events & Seva</span>
               </div>
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#EAE2D5] text-[#5C4518] font-mono font-medium">
-                P9
-              </span>
             </button>
 
             <button
@@ -2939,10 +2944,17 @@ export default function StandaloneAdminDashboard() {
                             {c.displayName}
                           </option>
                         ))}
-                        {!interestCauses.some((c) => c.id === "VOLUNTEER_SEVA") && (
+                        {!interestCauses.some((c) => c.id === "VOLUNTEER_SEVA" || c.displayName.toLowerCase() === "volunteer seva") && (
                           <option value="VOLUNTEER_SEVA">Volunteer Seva</option>
                         )}
-                        <option value="GENERAL_SANCTUARY_SEVA">General Ashram Seva (Sankalpa)</option>
+                        {!interestCauses.some(
+                          (c) =>
+                            c.id === "GENERAL_SANCTUARY_SEVA" ||
+                            c.id === "GENERAL_DONATION" ||
+                            c.displayName.toLowerCase().includes("general ashram seva")
+                        ) && (
+                          <option value="GENERAL_SANCTUARY_SEVA">General Ashram Seva (Sankalpa)</option>
+                        )}
                       </select>
 
                       <select
@@ -4621,10 +4633,17 @@ export default function StandaloneAdminDashboard() {
                         {c.displayName}
                       </option>
                     ))}
-                    {!interestCauses.some((c) => c.id === "VOLUNTEER_SEVA") && (
+                    {!interestCauses.some((c) => c.id === "VOLUNTEER_SEVA" || c.displayName.toLowerCase() === "volunteer seva") && (
                       <option value="VOLUNTEER_SEVA">Volunteer Seva</option>
                     )}
-                    <option value="GENERAL_SANCTUARY_SEVA">General Ashram Seva (Sankalpa)</option>
+                    {!interestCauses.some(
+                      (c) =>
+                        c.id === "GENERAL_SANCTUARY_SEVA" ||
+                        c.id === "GENERAL_DONATION" ||
+                        c.displayName.toLowerCase().includes("general ashram seva")
+                    ) && (
+                      <option value="GENERAL_SANCTUARY_SEVA">General Ashram Seva (Sankalpa)</option>
+                    )}
                   </select>
                 </div>
                 <div>

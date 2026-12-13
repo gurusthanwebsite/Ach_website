@@ -1,4 +1,5 @@
 export const SESSION_COOKIE_NAME = "gurusthan_session";
+export const ADMIN_SESSION_COOKIE_NAME = "gurusthan_admin_session";
 
 export const USER_ROLES = {
   ADMIN: "ADMIN",

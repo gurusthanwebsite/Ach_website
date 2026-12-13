@@ -725,7 +725,7 @@ export function EventsManagementSection() {
         <div>
           <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full text-[11px] font-mono uppercase bg-[#C5A059]/20 text-[#8B263E] border border-[#C5A059]/40 mb-1">
             <Sparkles className="w-3 h-3 text-[#C5A059]" />
-            <span>Phase 9 • Events & Seva Operations</span>
+            <span>Events & Seva Operations</span>
           </div>
           <h2 className="font-serif text-2xl font-bold text-[#2C221E]">Events, Programmes & Seva Coordination</h2>
         </div>
