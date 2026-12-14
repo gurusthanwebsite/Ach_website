@@ -30,13 +30,19 @@ function cookieHeaderFrom(setCookies) {
 async function run() {
   console.log("=== Gurusthan Code Changes (18 Items) Verification ===\n");
 
+  const adminTestPassword = process.env.ADMIN_TEST_PASSWORD?.trim();
+  if (!adminTestPassword) {
+    console.error("ERROR: ADMIN_TEST_PASSWORD environment variable is required.");
+    process.exit(1);
+  }
+
   // 1. Admin login (creates DB UserSession)
   const adminLogin1 = await fetch(`${API_URL}/api/auth/admin/login`, {
     method: "POST",
     headers: { Origin: TRUSTED_ORIGIN, "Content-Type": "application/json" },
     body: JSON.stringify({
       email: "admin@gurusthan.org",
-      password: process.env.ADMIN_TEST_PASSWORD || "GurusthanAdmin@2026",
+      password: adminTestPassword,
     }),
   });
   const adminCookie1 = cookieHeaderFrom(extractCookies(adminLogin1));
@@ -48,7 +54,7 @@ async function run() {
     headers: { Origin: TRUSTED_ORIGIN, "Content-Type": "application/json" },
     body: JSON.stringify({
       email: "admin@gurusthan.org",
-      password: process.env.ADMIN_TEST_PASSWORD || "GurusthanAdmin@2026",
+      password: adminTestPassword,
     }),
   });
   const adminCookie2 = cookieHeaderFrom(extractCookies(adminLogin2));
@@ -169,7 +175,7 @@ async function run() {
       sessionFlowId: forgotJson.sessionFlowId,
       challengeId: forgotJson.challengeId,
       otpCode: forgotJson.devOtp,
-      newPassword: process.env.ADMIN_TEST_PASSWORD || "GurusthanAdmin@2026",
+      newPassword: adminTestPassword,
     }),
   });
   check(resetRes.status === 200, "POST /api/auth/admin/reset-password updates password cleanly");

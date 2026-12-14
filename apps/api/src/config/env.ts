@@ -35,16 +35,16 @@ const allowHttpCookie = !isProd && process.env.ALLOW_HTTP_COOKIE === "true";
 const isStrictProd = isProd;
 
 if (isProd) {
-  if (!process.env.DATABASE_URL) {
+  if (!process.env.DATABASE_URL?.trim()) {
     throw new Error("[FATAL] DATABASE_URL environment variable is required in production.");
   }
-  if (!process.env.OTP_PEPPER_V1) {
+  if (!process.env.OTP_PEPPER_V1?.trim()) {
     throw new Error("[FATAL] OTP_PEPPER_V1 environment variable is required in production.");
   }
-  if (!process.env.SESSION_SECRET) {
+  if (!process.env.SESSION_SECRET?.trim()) {
     throw new Error("[FATAL] SESSION_SECRET environment variable is required in production.");
   }
-  if (!process.env.FINANCIAL_ENCRYPTION_KEY) {
+  if (!process.env.FINANCIAL_ENCRYPTION_KEY?.trim()) {
     throw new Error("[FATAL] FINANCIAL_ENCRYPTION_KEY environment variable is required in production.");
   }
 }

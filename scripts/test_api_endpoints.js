@@ -86,12 +86,19 @@ async function run() {
   // 5. Admin Email/Password Login
   const badAdmin = await req("/api/auth/admin/login", "POST", { email: "admin@gurusthan.org", password: "wrong" });
   assert(badAdmin.status === 401, "Expected 401 for bad admin password");
+  const adminTestPassword = process.env.ADMIN_TEST_PASSWORD?.trim();
+  if (!adminTestPassword) {
+    console.error("ERROR: ADMIN_TEST_PASSWORD environment variable is required.");
+    process.exit(1);
+  }
   const goodAdmin = await req("/api/auth/admin/login", "POST", {
     email: "admin@gurusthan.org",
-    password: "GurusthanAdmin@2026",
+    password: adminTestPassword,
   });
   assert(goodAdmin.status === 200 && goodAdmin.body.success, "Admin login failed");
-  const adminCookie = (goodAdmin.headers["set-cookie"] || []).find((c) => c.startsWith("gurusthan_session="))?.split(";")[0];
+  const adminCookie = (goodAdmin.headers["set-cookie"] || [])
+    .find((c) => c.startsWith("gurusthan_admin_session=") || c.startsWith("gurusthan_session="))
+    ?.split(";")[0];
   assert(Boolean(adminCookie), "Admin session cookie missing");
   console.log("✓ POST /api/auth/admin/login => 200 + HttpOnly cookie");
 

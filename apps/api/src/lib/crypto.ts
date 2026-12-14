@@ -1,7 +1,16 @@
 import crypto from "crypto";
+import "../config/env";
 
-const PEPPER_KEY_V1 = process.env.OTP_PEPPER_V1 || "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-const SESSION_SECRET = process.env.SESSION_SECRET || PEPPER_KEY_V1;
+function requireEnvSecret(name: "OTP_PEPPER_V1" | "SESSION_SECRET"): string {
+  const val = process.env[name]?.trim();
+  if (!val) {
+    throw new Error(`[FATAL] ${name} environment variable is required.`);
+  }
+  return val;
+}
+
+const PEPPER_KEY_V1 = requireEnvSecret("OTP_PEPPER_V1");
+const SESSION_SECRET = requireEnvSecret("SESSION_SECRET");
 
 /**
  * Generates a cryptographically secure 6-digit numeric OTP code.

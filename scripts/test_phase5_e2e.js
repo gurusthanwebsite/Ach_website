@@ -97,12 +97,17 @@ async function run() {
   });
   check(badAdmin.status === 401, "Invalid admin password rejected (401)", `got ${badAdmin.status}`);
 
+  const adminTestPassword = process.env.ADMIN_TEST_PASSWORD?.trim();
+  if (!adminTestPassword) {
+    console.error("ERROR: ADMIN_TEST_PASSWORD environment variable is required.");
+    process.exit(1);
+  }
   const adminLogin = await fetch(`${WEB_URL}/api/auth/admin/login`, {
     method: "POST",
     headers: { Origin: TRUSTED_ORIGIN, "Content-Type": "application/json" },
     body: JSON.stringify({
       email: "admin@gurusthan.org",
-      password: process.env.ADMIN_TEST_PASSWORD || "GurusthanAdmin@2026",
+      password: adminTestPassword,
     }),
   });
   const adminCookie = cookieHeaderFrom(extractCookies(adminLogin));

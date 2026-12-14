@@ -1,13 +1,11 @@
 import crypto from "crypto";
+import "../config/env";
 export { rupeesToPaisa, paisaToRupees, formatINR, formatPaisaINR } from "@gurusthan/shared";
 
 export function resolveEncryptionKey(rawOverride?: string): Buffer {
   const raw = rawOverride !== undefined ? rawOverride : process.env.FINANCIAL_ENCRYPTION_KEY;
   if (!raw || !raw.trim()) {
-    if (process.env.NODE_ENV === "production" || rawOverride !== undefined) {
-      throw new Error("[FATAL] FINANCIAL_ENCRYPTION_KEY is required.");
-    }
-    return crypto.createHash("sha256").update("gurusthan_sacred_financial_key_v1").digest();
+    throw new Error("[FATAL] FINANCIAL_ENCRYPTION_KEY is required.");
   }
   if (/^[0-9a-fA-F]{64}$/.test(raw)) {
     return Buffer.from(raw, "hex");

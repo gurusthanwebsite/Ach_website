@@ -61,6 +61,11 @@ async function otpLogin(phone) {
 
 async function run() {
   console.log("=== Phase 7 Events + Small Fixes Verification ===\n");
+  const adminTestPassword = process.env.ADMIN_TEST_PASSWORD?.trim();
+  if (!adminTestPassword) {
+    console.error("ERROR: ADMIN_TEST_PASSWORD environment variable is required.");
+    process.exit(1);
+  }
 
   // 1. Admin login
   const adminLogin = await fetch(`${WEB_URL}/api/auth/admin/login`, {
@@ -68,7 +73,7 @@ async function run() {
     headers: { Origin: TRUSTED_ORIGIN, "Content-Type": "application/json" },
     body: JSON.stringify({
       email: "admin@gurusthan.org",
-      password: process.env.ADMIN_TEST_PASSWORD || "GurusthanAdmin@2026",
+      password: adminTestPassword,
     }),
   });
   const adminSetCookies = extractCookies(adminLogin);
@@ -337,7 +342,7 @@ async function run() {
     headers: { Origin: TRUSTED_ORIGIN, "Content-Type": "application/json" },
     body: JSON.stringify({
       email: "admin@gurusthan.org",
-      password: process.env.ADMIN_TEST_PASSWORD || "GurusthanAdmin@2026",
+      password: adminTestPassword,
     }),
   });
   adminCookie = cookieHeaderFrom(extractCookies(adminLoginCleanup));

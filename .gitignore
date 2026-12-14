@@ -16,6 +16,7 @@
 .env.development
 .env.test
 .env.production
+scratch/
 
 # Debug logs
 npm-debug.log*
