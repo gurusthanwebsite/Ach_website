@@ -4518,7 +4518,7 @@ export default function StandaloneAdminDashboard() {
                   <div>
                     <span className="text-[9px] text-[#735D4F] block uppercase font-mono">1L Annaprasadam</span>
                     <span className={`font-semibold ${isWillingAnnaprasadam1L(inspectingDevotee.consents) ? "text-emerald-700" : "text-[#735D4F]"}`}>
-                      {isWillingAnnaprasadam1L(inspectingDevotee.consents) ? "Willing to contribute" : "Not selected"}
+                      {isWillingAnnaprasadam1L(inspectingDevotee.consents) ? "Willing to contribute for 1 Lakh Annaprasadam every month" : "Not selected"}
                     </span>
                   </div>
                 </div>
