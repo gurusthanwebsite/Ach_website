@@ -393,34 +393,21 @@ export default function SupporterRegisterPage() {
 
             {/* Referral By Radio */}
             <div className="mt-5 pt-4 border-t border-spiritual-sand/40 space-y-3">
-              <div>
-                <label className="block text-[11px] uppercase tracking-wider font-sans font-medium text-spiritual-stone/90 mb-2">
-                  Referral By
+              <div className="flex items-center gap-4 text-sm text-spiritual-earth">
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="radio"
+                    name="referralBy"
+                    value="YES"
+                    checked={hasReferral === "YES"}
+                    onClick={() => setHasReferral((prev) => (prev === "YES" ? "NO" : "YES"))}
+                    onChange={() => {}}
+                    className="h-4 w-4 text-spiritual-gold focus:ring-spiritual-gold"
+                  />
+                  <span className="text-[11px] uppercase tracking-wider font-sans font-medium text-spiritual-stone/90">
+                    Referral By
+                  </span>
                 </label>
-                <div className="flex items-center gap-6 text-sm text-spiritual-earth">
-                  <label className="inline-flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="radio"
-                      name="referralBy"
-                      value="NO"
-                      checked={hasReferral === "NO"}
-                      onChange={() => setHasReferral("NO")}
-                      className="h-4 w-4 text-spiritual-gold focus:ring-spiritual-gold"
-                    />
-                    <span>No (Self)</span>
-                  </label>
-                  <label className="inline-flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="radio"
-                      name="referralBy"
-                      value="YES"
-                      checked={hasReferral === "YES"}
-                      onChange={() => setHasReferral("YES")}
-                      className="h-4 w-4 text-spiritual-gold focus:ring-spiritual-gold"
-                    />
-                    <span>Yes, referred by someone</span>
-                  </label>
-                </div>
               </div>
 
               {hasReferral === "YES" && (
