@@ -466,7 +466,7 @@ export default function SupporterRegisterPage() {
                 className="mt-0.5 h-4 w-4 rounded border-spiritual-sand text-spiritual-gold focus:ring-spiritual-gold"
               />
               <span className="text-xs font-medium text-spiritual-earth font-sans leading-relaxed">
-                Willing to contribute for 1 Lakh Annaprasadam every month
+                I am willing to be a part of the mission to serve 1 Lakh Annaprasadam meals every month.
               </span>
             </label>
 
