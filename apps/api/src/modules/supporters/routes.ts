@@ -20,6 +20,7 @@ interface RegisterInput {
   country?: string;
   postalCode?: string;
   preferredLanguage?: string;
+  interestedIn?: string;
   interests?: string[];
   consents?: ConsentInput[];
 }
@@ -34,7 +35,7 @@ export async function supporterRoutes(app: FastifyInstance) {
       }
 
       const body = (request.body || {}) as RegisterInput & { referralCode?: string };
-      const { firstName, lastName, displayName, contactEmail, city, stateProvince, country, postalCode, preferredLanguage, interests, consents, referralCode } = body;
+      const { firstName, lastName, displayName, contactEmail, city, stateProvince, country, postalCode, preferredLanguage, interestedIn, interests, consents, referralCode } = body;
 
       if (!firstName || !firstName.trim()) {
         return reply.code(400).send({ success: false, error: "First name is required" });
@@ -101,7 +102,13 @@ export async function supporterRoutes(app: FastifyInstance) {
           { purpose: "TERMS_AND_PRIVACY", isGranted: true },
           { purpose: "SEVA_COMMUNICATIONS", isGranted: true },
         ];
-        const mergedConsents = consents && consents.length > 0 ? consents : defaultPurposes;
+        const mergedConsents = consents && consents.length > 0 ? [...consents] : [...defaultPurposes];
+        if (interestedIn && interestedIn.trim()) {
+          mergedConsents.push({
+            purpose: `INTERESTED_IN:${interestedIn.trim()}`,
+            isGranted: true,
+          });
+        }
 
         for (const c of mergedConsents) {
           await tx.supporterConsent.create({
