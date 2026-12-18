@@ -31,6 +31,9 @@ export default function SupporterRegisterPage() {
   const [postalCode, setPostalCode] = useState("");
   const [preferredLanguage, setPreferredLanguage] = useState("en");
   const [interestedIn, setInterestedIn] = useState<string>("Support");
+  const [hasReferral, setHasReferral] = useState<"NO" | "YES">("NO");
+  const [referralByName, setReferralByName] = useState("");
+  const [referralByPhone, setReferralByPhone] = useState("");
 
   // Consents
   const [consentTerms, setConsentTerms] = useState(true);
@@ -97,6 +100,11 @@ export default function SupporterRegisterPage() {
       return;
     }
 
+    if (hasReferral === "YES" && (!referralByName.trim() || !referralByPhone.trim())) {
+      setError("Please provide both the referral name and phone number.");
+      return;
+    }
+
     const nameParts = trimmedName.split(/\s+/);
     const firstName = nameParts[0];
     const lastName = nameParts.length > 1 ? nameParts.slice(1).join(" ") : undefined;
@@ -118,6 +126,8 @@ export default function SupporterRegisterPage() {
           postalCode: postalCode.trim() || undefined,
           preferredLanguage,
           interestedIn,
+          referralByName: hasReferral === "YES" ? referralByName.trim() : undefined,
+          referralByPhone: hasReferral === "YES" ? referralByPhone.trim() : undefined,
           referralCode: referralCode || undefined,
           consents: [
             { purpose: "COMMUNITY_GUIDELINES", isGranted: consentTerms },
@@ -377,6 +387,70 @@ export default function SupporterRegisterPage() {
                   ))}
                 </select>
               </div>
+            </div>
+
+            {/* Referral By Radio */}
+            <div className="mt-5 pt-4 border-t border-spiritual-sand/40 space-y-3">
+              <div>
+                <label className="block text-[11px] uppercase tracking-wider font-sans font-medium text-spiritual-stone/90 mb-2">
+                  Referral By
+                </label>
+                <div className="flex items-center gap-6 text-sm text-spiritual-earth">
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="referralBy"
+                      value="NO"
+                      checked={hasReferral === "NO"}
+                      onChange={() => setHasReferral("NO")}
+                      className="h-4 w-4 text-spiritual-gold focus:ring-spiritual-gold"
+                    />
+                    <span>No (Self)</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="referralBy"
+                      value="YES"
+                      checked={hasReferral === "YES"}
+                      onChange={() => setHasReferral("YES")}
+                      className="h-4 w-4 text-spiritual-gold focus:ring-spiritual-gold"
+                    />
+                    <span>Yes, referred by someone</span>
+                  </label>
+                </div>
+              </div>
+
+              {hasReferral === "YES" && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+                  <div>
+                    <label className="block text-[11px] uppercase tracking-wider font-sans font-medium text-spiritual-stone/90 mb-1.5">
+                      Referral Name <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={referralByName}
+                      onChange={(e) => setReferralByName(e.target.value)}
+                      placeholder="e.g. Sundara Raman"
+                      required
+                      className="w-full px-3.5 py-2.5 text-sm rounded border border-spiritual-sand focus:border-spiritual-gold focus:outline-none bg-spiritual-ivory/30"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] uppercase tracking-wider font-sans font-medium text-spiritual-stone/90 mb-1.5">
+                      Referral Phone Number <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="tel"
+                      value={referralByPhone}
+                      onChange={(e) => setReferralByPhone(e.target.value)}
+                      placeholder="e.g. +91 98765 43210"
+                      required
+                      className="w-full px-3.5 py-2.5 text-sm rounded border border-spiritual-sand focus:border-spiritual-gold focus:outline-none bg-spiritual-ivory/30"
+                    />
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 

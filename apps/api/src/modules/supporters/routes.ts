@@ -21,6 +21,8 @@ interface RegisterInput {
   postalCode?: string;
   preferredLanguage?: string;
   interestedIn?: string;
+  referralByName?: string;
+  referralByPhone?: string;
   interests?: string[];
   consents?: ConsentInput[];
 }
@@ -35,7 +37,7 @@ export async function supporterRoutes(app: FastifyInstance) {
       }
 
       const body = (request.body || {}) as RegisterInput & { referralCode?: string };
-      const { firstName, lastName, displayName, contactEmail, city, stateProvince, country, postalCode, preferredLanguage, interestedIn, interests, consents, referralCode } = body;
+      const { firstName, lastName, displayName, contactEmail, city, stateProvince, country, postalCode, preferredLanguage, interestedIn, referralByName, referralByPhone, interests, consents, referralCode } = body;
 
       if (!firstName || !firstName.trim()) {
         return reply.code(400).send({ success: false, error: "First name is required" });
@@ -85,15 +87,15 @@ export async function supporterRoutes(app: FastifyInstance) {
             where: { id: { in: interests }, isActive: true },
             select: { id: true },
           });
-          for (const interestId of validCategories.map((c) => c.id)) {
-            await tx.supporterInterest.create({
-              data: {
+          if (validCategories.length > 0) {
+            await tx.supporterInterest.createMany({
+              data: validCategories.map((c) => ({
                 supporterId: supporter.id,
-                interestId,
+                interestId: c.id,
                 status: "ACTIVE",
                 source: "SELF_SELECTION",
                 recordedByUserId: session.userId,
-              },
+              })),
             });
           }
         }
@@ -105,14 +107,26 @@ export async function supporterRoutes(app: FastifyInstance) {
         const mergedConsents = consents && consents.length > 0 ? [...consents] : [...defaultPurposes];
         if (interestedIn && interestedIn.trim()) {
           mergedConsents.push({
-            purpose: `INTERESTED_IN:${interestedIn.trim()}`,
+            purpose: `INTERESTED_IN:${interestedIn.trim()}`.slice(0, 60),
+            isGranted: true,
+          });
+        }
+        if (referralByName && referralByName.trim()) {
+          mergedConsents.push({
+            purpose: `REFERRAL_NAME:${referralByName.trim()}`.slice(0, 60),
+            isGranted: true,
+          });
+        }
+        if (referralByPhone && referralByPhone.trim()) {
+          mergedConsents.push({
+            purpose: `REFERRAL_PHONE:${referralByPhone.trim()}`.slice(0, 60),
             isGranted: true,
           });
         }
 
-        for (const c of mergedConsents) {
-          await tx.supporterConsent.create({
-            data: {
+        if (mergedConsents.length > 0) {
+          await tx.supporterConsent.createMany({
+            data: mergedConsents.map((c) => ({
               supporterId: supporter.id,
               consentType: "EXPLICIT_WEB_FORM",
               purpose: c.purpose,
@@ -121,7 +135,7 @@ export async function supporterRoutes(app: FastifyInstance) {
               isGranted: Boolean(c.isGranted),
               ipAddress,
               userAgent,
-            },
+            })),
           });
         }
 

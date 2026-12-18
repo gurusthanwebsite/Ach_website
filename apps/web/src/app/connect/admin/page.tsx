@@ -115,6 +115,20 @@ interface SupporterItem {
   accountAccesses?: SupporterAccountAccessItem[];
 }
 
+function extractInterestedIn(consents?: SupporterConsentItem[]): string | null {
+  const match = consents?.find((c) => c.purpose?.startsWith("INTERESTED_IN:"));
+  return match ? match.purpose.replace("INTERESTED_IN:", "").trim() : null;
+}
+
+function extractReferralDetails(consents?: SupporterConsentItem[]): { name: string | null; phone: string | null } {
+  const nameMatch = consents?.find((c) => c.purpose?.startsWith("REFERRAL_NAME:"));
+  const phoneMatch = consents?.find((c) => c.purpose?.startsWith("REFERRAL_PHONE:"));
+  return {
+    name: nameMatch ? nameMatch.purpose.replace("REFERRAL_NAME:", "").trim() : null,
+    phone: phoneMatch ? phoneMatch.purpose.replace("REFERRAL_PHONE:", "").trim() : null,
+  };
+}
+
 interface AdminStats {
   totalSupporters: number;
   activeSupporters: number;
@@ -868,8 +882,12 @@ export default function StandaloneAdminDashboard() {
       "Email",
       "City",
       "State",
+      "Postal Code",
       "Country",
       "Language",
+      "Interested In",
+      "Referred By Name",
+      "Referred By Phone",
       "Seva Disciplines",
       "Consents Count",
       "Registered Date"
@@ -881,8 +899,12 @@ export default function StandaloneAdminDashboard() {
       `"${s.contactEmail || ""}"`,
       `"${s.city || ""}"`,
       `"${s.stateProvince || ""}"`,
+      `"${s.postalCode || ""}"`,
       `"${s.country || "India"}"`,
       `"${s.preferredLanguage || "en"}"`,
+      `"${extractInterestedIn(s.consents) || ""}"`,
+      `"${extractReferralDetails(s.consents).name || ""}"`,
+      `"${extractReferralDetails(s.consents).phone || ""}"`,
       `"${s.interests.map((i) => i.category.displayName).join("; ")}"`,
       `"${s.consents?.length || 0}"`,
       `"${new Date(s.createdAt).toISOString()}"`,
@@ -2365,8 +2387,8 @@ export default function StandaloneAdminDashboard() {
                       <tr className="bg-[#FAF7F2] border-b border-[#E5DFD3] text-[10px] uppercase tracking-wider text-[#735D4F] font-bold">
                         <th className="py-4 px-6">Devotee Name</th>
                         <th className="py-4 px-4">Mobile</th>
-                        <th className="py-4 px-4">Location</th>
-                        <th className="py-4 px-4">Seva Disciplines</th>
+                        <th className="py-4 px-4">Location & Language</th>
+                        <th className="py-4 px-4">Interested In / Seva</th>
                         <th className="py-4 px-4">Consents</th>
                         <th className="py-4 px-4">Registered</th>
                         <th className="py-4 px-6 text-right">Actions</th>
@@ -2391,6 +2413,11 @@ export default function StandaloneAdminDashboard() {
                                   {item.contactEmail}
                                 </span>
                               )}
+                              {(extractReferralDetails(item.consents).name || extractReferralDetails(item.consents).phone) && (
+                                <span className="text-[10px] text-[#805D28] block font-mono mt-0.5">
+                                  Ref: {[extractReferralDetails(item.consents).name, extractReferralDetails(item.consents).phone].filter(Boolean).join(" • ")}
+                                </span>
+                              )}
                             </td>
                             <td className="py-4 px-4 font-mono text-[#5A4B41]">
                               <div className="flex items-center gap-1.5">
@@ -2399,10 +2426,24 @@ export default function StandaloneAdminDashboard() {
                               </div>
                             </td>
                             <td className="py-4 px-4 text-[#5A4B41]">
-                              {[item.city, item.stateProvince].filter(Boolean).join(", ") || "—"}
+                              <div>
+                                {[item.city, item.stateProvince, item.country]
+                                  .filter(Boolean)
+                                  .join(", ") || "—"}
+                              </div>
+                              <div className="text-[10px] text-[#735D4F] font-mono">
+                                {[item.postalCode, (item.preferredLanguage || "en").toUpperCase()]
+                                  .filter(Boolean)
+                                  .join(" • ")}
+                              </div>
                             </td>
                             <td className="py-4 px-4">
                               <div className="flex flex-wrap gap-1 max-w-xs">
+                                {extractInterestedIn(item.consents) && (
+                                  <span className="px-2 py-0.5 text-[9px] uppercase tracking-wider bg-[#231812] text-[#FBF8F3] rounded font-semibold">
+                                    {extractInterestedIn(item.consents)}
+                                  </span>
+                                )}
                                 {item.interests.length > 0 ? (
                                   item.interests.map((i) => (
                                     <span
@@ -2412,11 +2453,11 @@ export default function StandaloneAdminDashboard() {
                                       {i.category.displayName}
                                     </span>
                                   ))
-                                ) : (
+                                ) : !extractInterestedIn(item.consents) ? (
                                   <span className="text-[10px] text-[#735D4F] italic">
                                     General Devotee
                                   </span>
-                                )}
+                                ) : null}
                               </div>
                             </td>
                             <td className="py-4 px-4">
@@ -4404,9 +4445,14 @@ export default function StandaloneAdminDashboard() {
                     <span className="font-mono text-[#5A4B41]">{inspectingDevotee.contactEmail || "Not provided"}</span>
                   </div>
                   <div>
-                    <span className="text-[9px] text-[#735D4F] block uppercase font-mono">Residence</span>
+                    <span className="text-[9px] text-[#735D4F] block uppercase font-mono">Residence & Postal Code</span>
                     <span className="text-[#5A4B41]">
-                      {[inspectingDevotee.city, inspectingDevotee.stateProvince, inspectingDevotee.country]
+                      {[
+                        inspectingDevotee.city,
+                        inspectingDevotee.stateProvince,
+                        inspectingDevotee.country,
+                        inspectingDevotee.postalCode,
+                      ]
                         .filter(Boolean)
                         .join(", ") || "India"}
                     </span>
@@ -4417,15 +4463,51 @@ export default function StandaloneAdminDashboard() {
                       {inspectingDevotee.preferredLanguage || "EN"} • {inspectingDevotee.profileStatus}
                     </span>
                   </div>
+                  <div>
+                    <span className="text-[9px] text-[#735D4F] block uppercase font-mono">Interested In</span>
+                    <span className="font-semibold text-[#231812]">
+                      {extractInterestedIn(inspectingDevotee.consents) || "Not specified"}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[9px] text-[#735D4F] block uppercase font-mono">Registered At</span>
+                    <span className="font-mono text-[#5A4B41]">
+                      {new Date(inspectingDevotee.createdAt).toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <span className="text-[9px] text-[#735D4F] block uppercase font-mono">Referred By</span>
+                    <span className="font-medium text-[#231812]">
+                      {extractReferralDetails(inspectingDevotee.consents).name ||
+                      extractReferralDetails(inspectingDevotee.consents).phone
+                        ? [
+                            extractReferralDetails(inspectingDevotee.consents).name,
+                            extractReferralDetails(inspectingDevotee.consents).phone,
+                          ]
+                            .filter(Boolean)
+                            .join(" • ")
+                        : "Self / No referral"}
+                    </span>
+                  </div>
                 </div>
               </div>
 
-              {/* 2. Seva Preferences */}
+              {/* 2. Interested In, Consents & Seva Preferences */}
               <div className="p-4 rounded-lg bg-[#FAF7F2] border border-[#E8DEC8] space-y-3 text-xs">
                 <span className="text-[10px] uppercase tracking-wider text-[#947228] font-bold block">
-                  2. Seva Disciplines & Spiritual Interests
+                  2. Preferences & Consents
                 </span>
-                {inspectingDevotee.interests.length === 0 ? (
+                {extractInterestedIn(inspectingDevotee.consents) && (
+                  <div className="p-3 rounded bg-white border border-[#E5DFD3] flex items-center justify-between">
+                    <span className="font-semibold text-[#231812]">
+                      Interested In: {extractInterestedIn(inspectingDevotee.consents)}
+                    </span>
+                    <span className="text-[9px] text-[#231812] bg-[#F5EFE4] border border-[#DECDB3] px-2 py-0.5 rounded uppercase font-bold">
+                      Connect Form
+                    </span>
+                  </div>
+                )}
+                {inspectingDevotee.interests.length === 0 && !extractInterestedIn(inspectingDevotee.consents) ? (
                   <p className="text-xs text-[#735D4F] italic">No active seva offerings selected.</p>
                 ) : (
                   <div className="space-y-2 pt-1">
