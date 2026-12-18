@@ -129,6 +129,10 @@ function extractReferralDetails(consents?: SupporterConsentItem[]): { name: stri
   };
 }
 
+function isWillingAnnaprasadam1L(consents?: SupporterConsentItem[]): boolean {
+  return Boolean(consents?.some((c) => c.purpose === "WILLING_ANNAPRASADAM_1L" && c.isGranted));
+}
+
 interface AdminStats {
   totalSupporters: number;
   activeSupporters: number;
@@ -400,6 +404,7 @@ export default function StandaloneAdminDashboard() {
   const [search, setSearch] = useState("");
   const [selectedInterest, setSelectedInterest] = useState("");
   const [roleFilter, setRoleFilter] = useState("");
+  const [annaprasadamOnlyFilter, setAnnaprasadamOnlyFilter] = useState(false);
 
   // B11 Add Seva Category
   const [addCategoryModalOpen, setAddCategoryModalOpen] = useState(false);
@@ -860,7 +865,10 @@ export default function StandaloneAdminDashboard() {
     const matchesCategory =
       !selectedInterest || item.interests.some((i) => i.interestId === selectedInterest);
 
-    return matchesSearch && matchesCategory;
+    const matchesAnnaprasadam =
+      !annaprasadamOnlyFilter || isWillingAnnaprasadam1L(item.consents);
+
+    return matchesSearch && matchesCategory && matchesAnnaprasadam;
   });
 
   const handleLogout = async () => {
@@ -886,6 +894,7 @@ export default function StandaloneAdminDashboard() {
       "Country",
       "Language",
       "Interested In",
+      "1L Annaprasadam Willing",
       "Referred By Name",
       "Referred By Phone",
       "Seva Disciplines",
@@ -903,6 +912,7 @@ export default function StandaloneAdminDashboard() {
       `"${s.country || "India"}"`,
       `"${s.preferredLanguage || "en"}"`,
       `"${extractInterestedIn(s.consents) || ""}"`,
+      `"${isWillingAnnaprasadam1L(s.consents) ? "Yes" : "No"}"`,
       `"${extractReferralDetails(s.consents).name || ""}"`,
       `"${extractReferralDetails(s.consents).phone || ""}"`,
       `"${s.interests.map((i) => i.category.displayName).join("; ")}"`,
@@ -2376,6 +2386,17 @@ export default function StandaloneAdminDashboard() {
                       </option>
                     ))}
                   </select>
+                  <button
+                    type="button"
+                    onClick={() => setAnnaprasadamOnlyFilter((prev) => !prev)}
+                    className={`px-3.5 py-2.5 rounded border text-xs font-sans font-medium transition ${
+                      annaprasadamOnlyFilter
+                        ? "bg-[#231812] text-[#FBF8F3] border-[#231812]"
+                        : "bg-[#FAF7F2] text-[#231812] border-[#DFD3C3] hover:border-[#C5A15A]"
+                    }`}
+                  >
+                    1L Annaprasadam ({supporters.filter((s) => isWillingAnnaprasadam1L(s.consents)).length})
+                  </button>
                 </div>
               </div>
 
@@ -2442,6 +2463,11 @@ export default function StandaloneAdminDashboard() {
                                 {extractInterestedIn(item.consents) && (
                                   <span className="px-2 py-0.5 text-[9px] uppercase tracking-wider bg-[#231812] text-[#FBF8F3] rounded font-semibold">
                                     {extractInterestedIn(item.consents)}
+                                  </span>
+                                )}
+                                {isWillingAnnaprasadam1L(item.consents) && (
+                                  <span className="px-2 py-0.5 text-[9px] uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300 rounded font-semibold">
+                                    1L Annaprasadam
                                   </span>
                                 )}
                                 {item.interests.length > 0 ? (
@@ -4475,7 +4501,7 @@ export default function StandaloneAdminDashboard() {
                       {new Date(inspectingDevotee.createdAt).toLocaleString()}
                     </span>
                   </div>
-                  <div className="sm:col-span-2">
+                  <div>
                     <span className="text-[9px] text-[#735D4F] block uppercase font-mono">Referred By</span>
                     <span className="font-medium text-[#231812]">
                       {extractReferralDetails(inspectingDevotee.consents).name ||
@@ -4487,6 +4513,12 @@ export default function StandaloneAdminDashboard() {
                             .filter(Boolean)
                             .join(" • ")
                         : "Self / No referral"}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[9px] text-[#735D4F] block uppercase font-mono">1L Annaprasadam</span>
+                    <span className={`font-semibold ${isWillingAnnaprasadam1L(inspectingDevotee.consents) ? "text-emerald-700" : "text-[#735D4F]"}`}>
+                      {isWillingAnnaprasadam1L(inspectingDevotee.consents) ? "Willing to contribute" : "Not selected"}
                     </span>
                   </div>
                 </div>

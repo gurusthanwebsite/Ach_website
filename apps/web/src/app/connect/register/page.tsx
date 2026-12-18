@@ -36,6 +36,7 @@ export default function SupporterRegisterPage() {
   const [referralByPhone, setReferralByPhone] = useState("");
 
   // Consents
+  const [willingAnnaprasadam1L, setWillingAnnaprasadam1L] = useState(false);
   const [consentTerms, setConsentTerms] = useState(true);
   const [consentSevaUpdates, setConsentSevaUpdates] = useState(true);
   const [referralCode, setReferralCode] = useState("");
@@ -126,6 +127,7 @@ export default function SupporterRegisterPage() {
           postalCode: postalCode.trim() || undefined,
           preferredLanguage,
           interestedIn,
+          willingAnnaprasadam1L,
           referralByName: hasReferral === "YES" ? referralByName.trim() : undefined,
           referralByPhone: hasReferral === "YES" ? referralByPhone.trim() : undefined,
           referralCode: referralCode || undefined,
@@ -454,8 +456,20 @@ export default function SupporterRegisterPage() {
             </div>
           </div>
 
-          {/* Section 4: Consent & Terms */}
+          {/* Section 4: 1L Annaprasadam & Consent */}
           <div className="pt-2 border-t border-spiritual-sand/40 space-y-3">
+            <label className="flex items-start gap-3 cursor-pointer p-3.5 rounded border border-spiritual-gold/40 bg-amber-50/60 hover:bg-amber-50 transition">
+              <input
+                type="checkbox"
+                checked={willingAnnaprasadam1L}
+                onChange={(e) => setWillingAnnaprasadam1L(e.target.checked)}
+                className="mt-0.5 h-4 w-4 rounded border-spiritual-sand text-spiritual-gold focus:ring-spiritual-gold"
+              />
+              <span className="text-xs font-medium text-spiritual-earth font-sans leading-relaxed">
+                Willing to contribute for 1L Annaprasadam
+              </span>
+            </label>
+
             <label className="flex items-start gap-3 cursor-pointer">
               <input
                 type="checkbox"

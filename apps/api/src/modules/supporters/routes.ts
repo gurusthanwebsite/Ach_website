@@ -21,6 +21,7 @@ interface RegisterInput {
   postalCode?: string;
   preferredLanguage?: string;
   interestedIn?: string;
+  willingAnnaprasadam1L?: boolean;
   referralByName?: string;
   referralByPhone?: string;
   interests?: string[];
@@ -37,7 +38,7 @@ export async function supporterRoutes(app: FastifyInstance) {
       }
 
       const body = (request.body || {}) as RegisterInput & { referralCode?: string };
-      const { firstName, lastName, displayName, contactEmail, city, stateProvince, country, postalCode, preferredLanguage, interestedIn, referralByName, referralByPhone, interests, consents, referralCode } = body;
+      const { firstName, lastName, displayName, contactEmail, city, stateProvince, country, postalCode, preferredLanguage, interestedIn, willingAnnaprasadam1L, referralByName, referralByPhone, interests, consents, referralCode } = body;
 
       if (!firstName || !firstName.trim()) {
         return reply.code(400).send({ success: false, error: "First name is required" });
@@ -108,6 +109,12 @@ export async function supporterRoutes(app: FastifyInstance) {
         if (interestedIn && interestedIn.trim()) {
           mergedConsents.push({
             purpose: `INTERESTED_IN:${interestedIn.trim()}`.slice(0, 60),
+            isGranted: true,
+          });
+        }
+        if (willingAnnaprasadam1L) {
+          mergedConsents.push({
+            purpose: "WILLING_ANNAPRASADAM_1L",
             isGranted: true,
           });
         }
