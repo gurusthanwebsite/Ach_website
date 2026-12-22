@@ -10,7 +10,19 @@ export const siteConfig = {
   supportingTagline: "A Sacred Space for Meditation, Wisdom & Selfless Service",
   openedDate: "January 2025",
   
-  // Official Contact Information
+  // Official Contact Information & Legal Entity Placeholders (TODO-CONFIRM before Razorpay submission)
+  legal: {
+    legalName: "Vasudhaika Foundation (TODO-CONFIRM)",
+    registrationNumber: "TODO-CONFIRM",
+    pan: "TODO-CONFIRM",
+    eightyGStatus: "TODO-CONFIRM (80G tax exemption not claimed unless confirmed)",
+    officialAddress: "Vanadurga Temple, Near Swarnabhoomi, Opp. Ramana Maharshi Ashram, Girivalam Road, Tiruvannamalai – 606601, Tamil Nadu, India (TODO-CONFIRM)",
+    officialPhone: "TODO-CONFIRM",
+    officialEmail: "gurusthan.meditation@gmail.com",
+    grievanceEmail: "gurusthan.meditation@gmail.com",
+    workingHours: "5:30 AM – 8:30 PM IST Daily (TODO-CONFIRM)",
+    bankDetails: "TODO-CONFIRM",
+  },
   contact: {
     address: {
       landmark: "Vanadurga Temple, Near Swarnabhoomi, Opp. Ramana Maharshi Ashram",
@@ -22,8 +34,7 @@ export const siteConfig = {
       full: "Vanadurga Temple, Near Swarnabhoomi, Opp. Ramana Maharshi Ashram, Girivalam Road, Tiruvannamalai – 606601, Tamil Nadu, India."
     },
     phones: [
-      { display: "+91 91330 14014", value: "+919133014014" },
-      { display: "+91 91330 15015", value: "+919133015015" }
+      { display: "Phone: TODO-CONFIRM", value: "" }
     ],
     email: "gurusthan.meditation@gmail.com",
     // Placeholder social media (do not invent unverified URLs)

@@ -71,13 +71,50 @@ export function decryptPan(encryptedPayload: string, keyOverride?: Buffer): stri
 }
 
 /**
- * Generates an institutional receipt number: e.g. REC-202611-0042
+ * Returns Indian Financial Year label (April 1 - March 31), e.g. "2026-27".
  */
-export function generateReceiptNumber(sequenceNumber?: number): string {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, "0");
+export function getIndianFinancialYear(date = new Date()): string {
+  const year = date.getFullYear();
+  const month = date.getMonth(); // 0 = Jan, 3 = April
+  const startYear = month >= 3 ? year : year - 1;
+  const endShort = String((startYear + 1) % 100).padStart(2, "0");
+  return `${startYear}-${endShort}`;
+}
+
+/**
+ * Generates an institutional FY-wise receipt number: e.g. GST/2026-27/0001
+ */
+export function generateReceiptNumber(sequenceNumber?: number, date = new Date()): string {
+  const fy = getIndianFinancialYear(date);
   const randomSuffix = Math.floor(1000 + Math.random() * 9000);
-  const seq = sequenceNumber !== undefined ? String(sequenceNumber).padStart(4, "0") : randomSuffix;
-  return `REC-${year}${month}-${seq}`;
+  const seq = sequenceNumber !== undefined ? String(sequenceNumber).padStart(4, "0") : String(randomSuffix);
+  return `GST/${fy}/${seq}`;
+}
+
+/**
+ * Issues the next sequential FY-wise receipt number (GST/2026-27/0001) safely inside a Prisma transaction.
+ */
+export async function issueNextFyReceiptNumber(
+  tx: {
+    $executeRaw: (query: TemplateStringsArray, ...values: unknown[]) => Promise<unknown>;
+    donationReceipt: {
+      findMany: (args: { where: { receiptNumber: { startsWith: string } }; select: { receiptNumber: true } }) => Promise<{ receiptNumber: string }[]>;
+    };
+  },
+  date = new Date()
+): Promise<string> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(884210)`;
+  const fy = getIndianFinancialYear(date);
+  const prefix = `GST/${fy}/`;
+  const existing = await tx.donationReceipt.findMany({
+    where: { receiptNumber: { startsWith: prefix } },
+    select: { receiptNumber: true },
+  });
+  let maxSeq = 0;
+  for (const row of existing) {
+    const tail = row.receiptNumber.slice(prefix.length);
+    const parsed = parseInt(tail, 10);
+    if (!isNaN(parsed) && parsed > maxSeq) maxSeq = parsed;
+  }
+  return `${prefix}${String(maxSeq + 1).padStart(4, "0")}`;
 }

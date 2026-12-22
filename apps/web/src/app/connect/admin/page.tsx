@@ -512,7 +512,44 @@ export default function StandaloneAdminDashboard() {
   const [donationsSearch, setDonationsSearch] = useState("");
   const [donationsPurposeFilter, setDonationsPurposeFilter] = useState("");
   const [donationsStatusFilter, setDonationsStatusFilter] = useState("");
+  const [donationsFromDate, setDonationsFromDate] = useState("");
+  const [donationsToDate, setDonationsToDate] = useState("");
   const [donationsSubTab, setDonationsSubTab] = useState<"ledger" | "referrals" | "purposes" | "claims">("ledger");
+
+  // Ledger & CA Report State
+  const [ledgerData, setLedgerData] = useState<{
+    currentFy: string;
+    entries: {
+      id: string;
+      entryType: string;
+      amountPaisa: string;
+      cause: string;
+      reference: string | null;
+      gatewayPaymentId: string | null;
+      notes: string | null;
+      createdAt: string;
+      createdBy?: { email: string | null } | null;
+    }[];
+    causeSummary: {
+      cause: string;
+      collectedPaisa: string;
+      refundedPaisa: string;
+      spentPaisa: string;
+      reversalPaisa: string;
+      balancePaisa: string;
+    }[];
+    leaderCollectionReport: { code: string; leaderName: string; count: number; totalPaisa: string }[];
+    razorpayReconciliation: {
+      gatewaySuccessCount: number;
+      gatewaySuccessTotalPaisa: string;
+      ledgerCount: number;
+      ledgerTotalPaisa: string;
+      mismatchPaisa: string;
+      mismatchFlag: boolean;
+    };
+  } | null>(null);
+  const [ledgerMonthFilter, setLedgerMonthFilter] = useState("");
+  const [ledgerFyFilter, setLedgerFyFilter] = useState("");
 
   // Modals for Financials
   const [offlineModalOpen, setOfflineModalOpen] = useState(false);
@@ -620,6 +657,8 @@ export default function StandaloneAdminDashboard() {
       if (donationsSearch.trim()) donationsUrl += `&search=${encodeURIComponent(donationsSearch.trim())}`;
       if (donationsPurposeFilter) donationsUrl += `&purpose=${encodeURIComponent(donationsPurposeFilter)}`;
       if (donationsStatusFilter) donationsUrl += `&status=${encodeURIComponent(donationsStatusFilter)}`;
+      if (donationsFromDate) donationsUrl += `&from=${encodeURIComponent(donationsFromDate)}`;
+      if (donationsToDate) donationsUrl += `&to=${encodeURIComponent(donationsToDate)}`;
 
       const [donationsRes, referralsRes, claimsRes] = await Promise.all([
         fetch(donationsUrl),
@@ -644,18 +683,26 @@ export default function StandaloneAdminDashboard() {
         setDonorClaims(claimsData.claims || []);
       }
 
-      // Fetch Interests, Expenses, Reconciliation & Security Sessions
-      const [intRes, expRes, recRes, secRes] = await Promise.all([
+      // Fetch Interests, Expenses, Reconciliation, Ledger & Security Sessions
+      let ledgerUrl = "/api/admin/ledger";
+      const ledgerParams = new URLSearchParams();
+      if (ledgerMonthFilter) ledgerParams.set("month", ledgerMonthFilter);
+      else if (ledgerFyFilter) ledgerParams.set("fy", ledgerFyFilter);
+      if (ledgerParams.toString()) ledgerUrl += `?${ledgerParams.toString()}`;
+
+      const [intRes, expRes, recRes, secRes, ledgerRes] = await Promise.all([
         fetch("/api/interests", { cache: "no-store" }),
         fetch("/api/admin/expenses", { cache: "no-store" }),
         fetch("/api/admin/reconciliation", { cache: "no-store" }),
         fetch("/api/admin/security/sessions", { cache: "no-store" }),
+        fetch(ledgerUrl, { cache: "no-store" }),
       ]);
-      const [intData, expData, recData, secData] = await Promise.all([
+      const [intData, expData, recData, secData, ledgerJson] = await Promise.all([
         intRes.json(),
         expRes.json(),
         recRes.json(),
         secRes.json(),
+        ledgerRes.json(),
       ]);
       if (intData.success && Array.isArray(intData.categories)) {
         setInterestCauses(intData.categories);
@@ -672,6 +719,9 @@ export default function StandaloneAdminDashboard() {
         setLoginAttempts(secData.loginAttempts || []);
         setCurrentSessionId(secData.currentSessionId || null);
       }
+      if (ledgerJson.success) {
+        setLedgerData(ledgerJson);
+      }
 
       setError(null);
     } catch {
@@ -680,7 +730,7 @@ export default function StandaloneAdminDashboard() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [auditSearch, selectedActionFilter, donationsSearch, donationsPurposeFilter, donationsStatusFilter, roleFilter]);
+  }, [auditSearch, selectedActionFilter, donationsSearch, donationsPurposeFilter, donationsStatusFilter, donationsFromDate, donationsToDate, ledgerMonthFilter, ledgerFyFilter, roleFilter]);
 
   useEffect(() => {
     loadDashboardData();
@@ -1104,7 +1154,6 @@ export default function StandaloneAdminDashboard() {
   };
 
   const handleExportDonationsCSV = () => {
-    if (!donations.length) return;
     const headers = [
       "Receipt Number",
       "Devotee Legal Name",
@@ -1118,26 +1167,75 @@ export default function StandaloneAdminDashboard() {
       "Offering Date",
     ];
     const rows = donations.map((d) => [
-      `"${d.receiptNumber}"`,
-      `"${d.donorName.replace(/"/g, '""')}"`,
-      `"${d.contactPhone}"`,
-      `"${d.purpose}"`,
-      (d.amountPaisa / 100).toFixed(2),
-      `"${d.paymentMethod}"`,
-      `"${d.settlementStatus}"`,
+      `"${d.receiptNumber || ""}"`,
+      `"${(d.donorName || "").replace(/"/g, '""')}"`,
+      `"${d.contactPhone || ""}"`,
+      `"${d.purpose || ""}"`,
+      (Number(d.amountPaisa || 0) / 100).toFixed(2),
+      `"${d.paymentMethod || ""}"`,
+      `"${d.settlementStatus || ""}"`,
       `"${d.referralCode || "DIRECT"}"`,
-      (d.totalRefundedPaisa / 100).toFixed(2),
+      (Number(d.totalRefundedPaisa || 0) / 100).toFixed(2),
       `"${new Date(d.createdAt).toISOString()}"`,
     ]);
 
-    const csvContent = "data:text/csv;charset=utf-8," + [headers.join(","), ...rows.map((e) => e.join(","))].join("\n");
-    const encodedUri = encodeURI(csvContent);
+    const csv = [headers.join(","), ...rows.map((e) => e.join(","))].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `gurusthan_seva_offerings_${new Date().toISOString().split("T")[0]}.csv`);
+    link.href = url;
+    link.download = `gurusthan_seva_offerings_${new Date().toISOString().split("T")[0]}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportLedgerCSV = () => {
+    const entries = ledgerData?.entries || [];
+    const headers = ["Ledger Entry ID", "Type", "Cause", "Amount (INR)", "Reference", "Gateway Payment ID", "Notes", "Actor", "Timestamp"];
+    const rows = entries.map((e) => [
+      `"${e.id}"`,
+      `"${e.entryType}"`,
+      `"${e.cause}"`,
+      (Number(e.amountPaisa || 0) / 100).toFixed(2),
+      `"${(e.reference || "").replace(/"/g, '""')}"`,
+      `"${e.gatewayPaymentId || ""}"`,
+      `"${(e.notes || "").replace(/"/g, '""')}"`,
+      `"${e.createdBy?.email || "System"}"`,
+      `"${new Date(e.createdAt).toISOString()}"`,
+    ]);
+    const csv = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `gurusthan_ca_ledger_${ledgerMonthFilter || ledgerFyFilter || "all"}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleLedgerReversal = async (entryId: string) => {
+    const reason = window.prompt("Enter reversal justification (append-only reversal):");
+    if (!reason || !reason.trim()) return;
+    try {
+      setActionLoading(true);
+      const res = await fetch("/api/admin/ledger/reversal", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ entryId, reason: reason.trim() }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        alert(json.error || "Failed to append reversal.");
+        return;
+      }
+      await loadDashboardData();
+    } finally {
+      setActionLoading(false);
+    }
   };
 
   // B11: Add Seva Category
@@ -3032,9 +3130,25 @@ export default function StandaloneAdminDashboard() {
                         <option value="">All Statuses</option>
                         <option value="SETTLED">SETTLED</option>
                         <option value="PENDING">PENDING</option>
+                        <option value="FAILED">FAILED</option>
                         <option value="PARTIALLY_REFUNDED">PARTIALLY REFUNDED</option>
                         <option value="REFUNDED">REFUNDED</option>
                       </select>
+
+                      <input
+                        type="date"
+                        value={donationsFromDate}
+                        onChange={(e) => setDonationsFromDate(e.target.value)}
+                        title="From Date"
+                        className="px-2.5 py-2 rounded bg-[#FAF7F2] border border-[#DFD3C3] text-xs text-[#231812]"
+                      />
+                      <input
+                        type="date"
+                        value={donationsToDate}
+                        onChange={(e) => setDonationsToDate(e.target.value)}
+                        title="To Date"
+                        className="px-2.5 py-2 rounded bg-[#FAF7F2] border border-[#DFD3C3] text-xs text-[#231812]"
+                      />
                     </div>
                   </div>
 
@@ -3648,6 +3762,196 @@ export default function StandaloneAdminDashboard() {
                     <span className="text-[10px] uppercase tracking-widest text-[#C5A15A] font-semibold block">Net Sanctuary Balance</span>
                     <span className="text-2xl font-serif font-bold block">{formatPaisaINR(reconciliation.netBalancePaise)}</span>
                     <span className="text-[11px] text-[#DFD3C3]">Reconciled in integer paise</span>
+                  </div>
+                </div>
+              )}
+
+              {ledgerData && (
+                <div className="space-y-6">
+                  {/* Razorpay Settlements vs Ledger Reconciliation */}
+                  <div className={`p-5 rounded-lg border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                    ledgerData.razorpayReconciliation.mismatchFlag
+                      ? "bg-rose-50 border-rose-300 text-rose-900"
+                      : "bg-emerald-50 border-emerald-200 text-emerald-900"
+                  }`}>
+                    <div className="space-y-1 text-xs">
+                      <div className="font-serif font-bold text-sm">
+                        Razorpay Settlements vs Append-Only Ledger:{" "}
+                        {ledgerData.razorpayReconciliation.mismatchFlag ? "MISMATCH DETECTED" : "MATCHED"}
+                      </div>
+                      <div>
+                        Gateway Settled ({ledgerData.razorpayReconciliation.gatewaySuccessCount}):{" "}
+                        <strong>{formatPaisaINR(Number(ledgerData.razorpayReconciliation.gatewaySuccessTotalPaisa))}</strong>
+                        {" • "}
+                        Ledger Entries ({ledgerData.razorpayReconciliation.ledgerCount}):{" "}
+                        <strong>{formatPaisaINR(Number(ledgerData.razorpayReconciliation.ledgerTotalPaisa))}</strong>
+                        {" • "}
+                        Variance: <strong>{formatPaisaINR(Number(ledgerData.razorpayReconciliation.mismatchPaisa))}</strong>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="month"
+                        value={ledgerMonthFilter}
+                        onChange={(e) => {
+                          setLedgerMonthFilter(e.target.value);
+                          setLedgerFyFilter("");
+                        }}
+                        className="px-2.5 py-1.5 rounded bg-white border border-[#DFD3C3] text-xs text-[#231812]"
+                        title="Filter Month"
+                      />
+                      <input
+                        type="text"
+                        placeholder={`FY (e.g. ${ledgerData.currentFy})`}
+                        value={ledgerFyFilter}
+                        onChange={(e) => {
+                          setLedgerFyFilter(e.target.value);
+                          setLedgerMonthFilter("");
+                        }}
+                        className="px-2.5 py-1.5 rounded bg-white border border-[#DFD3C3] text-xs text-[#231812] w-32"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleExportLedgerCSV}
+                        className="px-3 py-1.5 rounded bg-[#231812] text-[#FBF8F3] text-xs font-semibold hover:bg-[#3A281E]"
+                      >
+                        Export CA Ledger CSV
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Cause-Wise Summary */}
+                  <div className="bg-white border border-[#E5DFD3] rounded-lg shadow-sacred overflow-hidden">
+                    <div className="p-4 border-b border-[#EAE4D9]">
+                      <h3 className="text-sm font-bold text-[#231812]">Cause-Wise Collected, Refunded, Spent & Balance</h3>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead>
+                          <tr className="bg-[#FAF7F2] border-b border-[#E5DFD3] text-[10px] uppercase tracking-wider text-[#735D4F] font-bold">
+                            <th className="py-3 px-4">Cause</th>
+                            <th className="py-3 px-4 text-right">Collected</th>
+                            <th className="py-3 px-4 text-right">Refunded</th>
+                            <th className="py-3 px-4 text-right">Spent</th>
+                            <th className="py-3 px-4 text-right">Reversals</th>
+                            <th className="py-3 px-4 text-right">Balance</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#EAE4D9]">
+                          {ledgerData.causeSummary.length === 0 ? (
+                            <tr>
+                              <td colSpan={6} className="py-6 text-center text-[#735D4F]">No ledger entries for selected period.</td>
+                            </tr>
+                          ) : (
+                            ledgerData.causeSummary.map((c) => (
+                              <tr key={c.cause}>
+                                <td className="py-3 px-4 font-semibold text-[#231812]">{c.cause}</td>
+                                <td className="py-3 px-4 text-right text-emerald-700 font-mono">{formatPaisaINR(Number(c.collectedPaisa))}</td>
+                                <td className="py-3 px-4 text-right text-amber-700 font-mono">{formatPaisaINR(Number(c.refundedPaisa))}</td>
+                                <td className="py-3 px-4 text-right text-red-700 font-mono">{formatPaisaINR(Number(c.spentPaisa))}</td>
+                                <td className="py-3 px-4 text-right text-[#735D4F] font-mono">{formatPaisaINR(Number(c.reversalPaisa))}</td>
+                                <td className="py-3 px-4 text-right font-bold text-[#231812] font-mono">{formatPaisaINR(Number(c.balancePaisa))}</td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  {/* Leader-Wise Collection Report */}
+                  {ledgerData.leaderCollectionReport.length > 0 && (
+                    <div className="bg-white border border-[#E5DFD3] rounded-lg shadow-sacred overflow-hidden">
+                      <div className="p-4 border-b border-[#EAE4D9]">
+                        <h3 className="text-sm font-bold text-[#231812]">Leader-Wise Referral Collection Report</h3>
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left border-collapse text-xs">
+                          <thead>
+                            <tr className="bg-[#FAF7F2] border-b border-[#E5DFD3] text-[10px] uppercase tracking-wider text-[#735D4F] font-bold">
+                              <th className="py-3 px-4">Referral Code</th>
+                              <th className="py-3 px-4">Leader</th>
+                              <th className="py-3 px-4 text-right">Contributions</th>
+                              <th className="py-3 px-4 text-right">Total Collected</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#EAE4D9]">
+                            {ledgerData.leaderCollectionReport.map((l) => (
+                              <tr key={l.code}>
+                                <td className="py-3 px-4 font-mono text-[#947228] font-semibold">{l.code}</td>
+                                <td className="py-3 px-4 text-[#231812]">{l.leaderName}</td>
+                                <td className="py-3 px-4 text-right font-mono">{l.count}</td>
+                                <td className="py-3 px-4 text-right font-bold font-mono">{formatPaisaINR(Number(l.totalPaisa))}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Append-Only Ledger Entries */}
+                  <div className="bg-white border border-[#E5DFD3] rounded-lg shadow-sacred overflow-hidden">
+                    <div className="p-4 border-b border-[#EAE4D9]">
+                      <h3 className="text-sm font-bold text-[#231812]">Append-Only Financial Ledger ({ledgerData.entries.length})</h3>
+                      <p className="text-xs text-[#735D4F]">Settled rows are immutable. Corrections are recorded via append-only REVERSAL entries.</p>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead>
+                          <tr className="bg-[#FAF7F2] border-b border-[#E5DFD3] text-[10px] uppercase tracking-wider text-[#735D4F] font-bold">
+                            <th className="py-3 px-4">Date</th>
+                            <th className="py-3 px-4">Type</th>
+                            <th className="py-3 px-4">Cause</th>
+                            <th className="py-3 px-4 text-right">Amount</th>
+                            <th className="py-3 px-4">Reference / Notes</th>
+                            <th className="py-3 px-4 text-right">Correction</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#EAE4D9]">
+                          {ledgerData.entries.length === 0 ? (
+                            <tr>
+                              <td colSpan={6} className="py-6 text-center text-[#735D4F]">No ledger entries recorded yet.</td>
+                            </tr>
+                          ) : (
+                            ledgerData.entries.map((e) => (
+                              <tr key={e.id}>
+                                <td className="py-3 px-4 font-mono text-[11px] text-[#735D4F]">
+                                  {new Date(e.createdAt).toLocaleDateString("en-IN")}
+                                </td>
+                                <td className="py-3 px-4">
+                                  <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-semibold ${
+                                    e.entryType === "DONATION" ? "bg-emerald-100 text-emerald-800" :
+                                    e.entryType === "REFUND" ? "bg-amber-100 text-amber-800" :
+                                    e.entryType === "EXPENSE" ? "bg-rose-100 text-rose-800" :
+                                    "bg-slate-200 text-slate-800"
+                                  }`}>
+                                    {e.entryType}
+                                  </span>
+                                </td>
+                                <td className="py-3 px-4 text-[#231812]">{e.cause}</td>
+                                <td className="py-3 px-4 text-right font-mono font-semibold">{formatPaisaINR(Number(e.amountPaisa))}</td>
+                                <td className="py-3 px-4 text-[#5A4B41]">
+                                  <div className="font-mono text-[11px]">{e.reference || "—"}</div>
+                                  {e.notes && <div className="text-[11px] text-[#735D4F]">{e.notes}</div>}
+                                </td>
+                                <td className="py-3 px-4 text-right">
+                                  {e.entryType !== "REVERSAL" && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleLedgerReversal(e.id)}
+                                      className="px-2 py-1 rounded border border-[#DFD3C3] text-[10px] text-[#231812] hover:bg-[#FAF7F2]"
+                                    >
+                                      Reverse
+                                    </button>
+                                  )}
+                                </td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
                 </div>
               )}
@@ -4694,7 +4998,7 @@ export default function StandaloneAdminDashboard() {
                     required
                     value={offlinePhone}
                     onChange={(e) => setOfflinePhone(e.target.value)}
-                    placeholder="+91 98765 43210"
+                    placeholder="+91 XXXXX XXXXX"
                     className="w-full p-2.5 rounded bg-[#FAF7F2] border border-[#DFD3C3] text-xs text-[#231812] focus:border-[#C5A15A] focus:outline-none"
                   />
                 </div>
@@ -5115,7 +5419,7 @@ export default function StandaloneAdminDashboard() {
 
             {/* Statutory Disclaimer */}
             <div className="p-3 rounded bg-amber-50/60 border border-amber-200/80 text-[10.5px] text-[#735D4F] space-y-1">
-              <strong>Statutory Disclosure:</strong> This document represents an authentic acknowledgement of voluntary religious and spiritual seva offerings dedicated to ARC Gurusthan Arunachalam. Under current trust policy, Section 80G tax deductions are not applicable to this offering.
+              <strong>Statutory Disclosure:</strong> This document represents an authentic acknowledgement of voluntary religious and spiritual seva offerings dedicated to ARC Gurusthan Arunachalam. It is not a commercial purchase. Section 80G Status: TODO-CONFIRM.
             </div>
 
             <div className="pt-2 flex items-center justify-between">

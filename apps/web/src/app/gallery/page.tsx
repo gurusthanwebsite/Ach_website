@@ -49,6 +49,21 @@ export default function GalleryPage() {
           </div>
 
           {/* EDITORIAL GALLERY GRID */}
+          {filteredItems.length === 0 ? (
+            <div className="bg-white border border-spiritual-gold/25 rounded-sm p-12 text-center shadow-sacred max-w-md mx-auto">
+              <Filter className="w-8 h-8 text-spiritual-gold mx-auto mb-3" />
+              <h3 className="text-lg font-serif text-spiritual-earth mb-1">No Photos in This Category</h3>
+              <p className="text-xs text-spiritual-earth/70 mb-4">
+                Please choose another category or view all sanctuary photos.
+              </p>
+              <button
+                onClick={() => setActiveCategory("all")}
+                className="px-4 py-2 bg-spiritual-earth text-spiritual-ivory text-xs uppercase tracking-wider rounded hover:bg-spiritual-charcoal transition cursor-pointer"
+              >
+                Show All Photos
+              </button>
+            </div>
+          ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {filteredItems.map((item) => (
               <div
@@ -80,6 +95,7 @@ export default function GalleryPage() {
               </div>
             ))}
           </div>
+          )}
         </div>
       </section>
 

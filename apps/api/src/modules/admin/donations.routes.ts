@@ -4,7 +4,8 @@ import { prisma } from "../../lib/prisma";
 import { getCurrentSession } from "../../lib/session";
 import { sanitizeBigInt } from "../../lib/bigint";
 import { recordAuditLog } from "../../lib/audit";
-import { rupeesToPaisa, paisaToRupees, formatINR, generateReceiptNumber } from "../../lib/financial";
+import { rupeesToPaisa, paisaToRupees, formatINR, issueNextFyReceiptNumber, getIndianFinancialYear } from "../../lib/financial";
+import { createRazorpayRefund } from "../../lib/razorpay";
 import { getClientIp } from "../../middleware/auth";
 import { Prisma, SettlementStatus, ClaimStatus, ReceiptApprovalStatus } from "@prisma/client";
 
@@ -31,6 +32,8 @@ export async function adminDonationRoutes(app: FastifyInstance) {
       const purpose = query.purpose?.trim() || "";
       const status = query.status as SettlementStatus | undefined;
       const referralCode = query.referralCode?.trim() || "";
+      const fromDate = query.from?.trim();
+      const toDate = query.to?.trim();
       const page = Math.max(1, parseInt(query.page || "1", 10));
       const limit = Math.min(100, Math.max(1, parseInt(query.limit || "50", 10)));
       const skip = (page - 1) * limit;
@@ -39,6 +42,12 @@ export async function adminDonationRoutes(app: FastifyInstance) {
       if (purpose) where.purpose = purpose;
       if (status) where.settlementStatus = status;
       if (referralCode) where.referralCode = { code: referralCode.toUpperCase() };
+      if (fromDate || toDate) {
+        where.createdAt = {
+          ...(fromDate ? { gte: new Date(fromDate) } : {}),
+          ...(toDate ? { lte: new Date(`${toDate}T23:59:59.999Z`) } : {}),
+        };
+      }
       if (search) {
         where.OR = [
           { donor: { legalName: { contains: search, mode: "insensitive" } } },
@@ -65,6 +74,7 @@ export async function adminDonationRoutes(app: FastifyInstance) {
                 city: true,
                 stateCode: true,
                 country: true,
+                panLastFour: true,
                 supporterId: true,
               },
             },
@@ -266,10 +276,11 @@ export async function adminDonationRoutes(app: FastifyInstance) {
 
       const amountPaisa = rupeesToPaisa(parsedAmount);
       const now = new Date();
-      const receiptNumber = generateReceiptNumber();
       const idempotencyKey = crypto.randomUUID();
+      const gatewayPaymentId = actualRef?.trim() || `offline_${crypto.randomBytes(6).toString("hex")}`;
 
       const created = await prisma.$transaction(async (tx) => {
+        const receiptNumber = await issueNextFyReceiptNumber(tx, now);
         const donation = await tx.donation.create({
           data: {
             donorId: donor.id,
@@ -290,7 +301,7 @@ export async function adminDonationRoutes(app: FastifyInstance) {
             currency: "INR",
             gatewayName: paymentMethod,
             idempotencyKey,
-            gatewayPaymentId: actualRef?.trim() || `offline_${crypto.randomBytes(6).toString("hex")}`,
+            gatewayPaymentId,
             status: "SUCCESS",
             settledAt: now,
             createdAt: now,
@@ -304,14 +315,29 @@ export async function adminDonationRoutes(app: FastifyInstance) {
             is80gCompliant: false,
             approvalStatus: "ISSUED",
             approvedById: session.userId,
-            storagePath: `/receipts/${receiptNumber}.pdf`,
+            storagePath: `/api/donations/${donation.id}/receipt/pdf`,
             issuedAt: now,
             createdAt: now,
           },
         });
 
+        await tx.ledgerEntry.create({
+          data: {
+            entryType: "DONATION",
+            amountPaisa,
+            currency: "INR",
+            cause: purpose,
+            donationId: donation.id,
+            gatewayPaymentId,
+            reference: receiptNumber,
+            notes: `Offline contribution (${paymentMethod})${notes ? `: ${notes}` : ""}`,
+            createdByUserId: session.userId,
+          },
+        });
+
         return { donation, transaction, receipt };
       });
+      const receiptNumber = created.receipt.receiptNumber;
 
       await recordAuditLog({
         actorUserId: session.userId,
@@ -350,9 +376,21 @@ export async function adminDonationRoutes(app: FastifyInstance) {
     }
   });
 
-  // GET /api/admin/donations/:id/receipt
+  // GET /api/admin/donations/:id/receipt (ADMIN-only)
   app.get("/api/admin/donations/:id/receipt", async (request, reply) => {
     try {
+      const session = getCurrentSession(request);
+      if (!session) {
+        return reply.code(401).send({ success: false, error: "Authentication required" });
+      }
+      const adminUser = await prisma.userAccount.findUnique({
+        where: { id: session.userId, isActive: true },
+        include: { userRoles: true },
+      });
+      if (!adminUser?.userRoles.some((r) => r.roleId === "ADMIN")) {
+        return reply.code(403).send({ success: false, error: "Requires ADMIN role." });
+      }
+
       const { id } = request.params as { id: string };
 
       const donation = await prisma.donation.findUnique({
@@ -526,7 +564,7 @@ export async function adminDonationRoutes(app: FastifyInstance) {
 
       const refundPaisa = rupeesToPaisa(parsedRefundAmount);
       const now = new Date();
-      const gatewayRefundId = `ref_${crypto.randomBytes(8).toString("hex")}`;
+      let gatewayRefundId = `ref_${crypto.randomBytes(8).toString("hex")}`;
 
       const result = await prisma.$transaction(async (tx) => {
         // Lock the parent payment_transaction row to prevent concurrent over-refund races
@@ -545,6 +583,15 @@ export async function adminDonationRoutes(app: FastifyInstance) {
           );
         }
 
+        if (parentTx.gatewayName === "RAZORPAY" && parentTx.gatewayPaymentId) {
+          const rzpRefund = await createRazorpayRefund({
+            paymentId: parentTx.gatewayPaymentId,
+            amountPaisa: Number(refundPaisa),
+            notes: { donationId: id, reason: reason.trim().slice(0, 120) },
+          });
+          gatewayRefundId = rzpRefund.id;
+        }
+
         const refund = await tx.paymentRefund.create({
           data: {
             paymentTransactionId: parentTx.id,
@@ -555,6 +602,21 @@ export async function adminDonationRoutes(app: FastifyInstance) {
             approvedByUserId: session.userId,
             processedAt: now,
             createdAt: now,
+          },
+        });
+
+        await tx.ledgerEntry.create({
+          data: {
+            entryType: "REFUND",
+            amountPaisa: refundPaisa,
+            currency: "INR",
+            cause: donation.purpose,
+            donationId: id,
+            refundId: refund.id,
+            gatewayPaymentId: parentTx.gatewayPaymentId,
+            reference: gatewayRefundId,
+            notes: `Refund: ${reason.trim()}`,
+            createdByUserId: session.userId,
           },
         });
 
@@ -887,6 +949,225 @@ export async function adminDonationRoutes(app: FastifyInstance) {
       });
 
       return reply.send(sanitizeBigInt({ success: true, referral: updated }));
+    } catch (err: unknown) {
+      const error = err as Error;
+      return reply.code(500).send({ success: false, error: error.message });
+    }
+  });
+
+  // GET /api/admin/ledger — Append-only Ledger, Cause Summary, Leader Report & Razorpay Reconciliation
+  app.get("/api/admin/ledger", async (request, reply) => {
+    try {
+      const session = getCurrentSession(request);
+      if (!session) {
+        return reply.code(401).send({ success: false, error: "Authentication required" });
+      }
+      const user = await prisma.userAccount.findUnique({
+        where: { id: session.userId, isActive: true },
+        include: { userRoles: true },
+      });
+      if (!user?.userRoles.some((r) => r.roleId === "ADMIN")) {
+        return reply.code(403).send({ success: false, error: "Requires ADMIN role." });
+      }
+
+      const query = (request.query || {}) as Record<string, string | undefined>;
+      const entryType = query.entryType?.trim();
+      const cause = query.cause?.trim();
+      const month = query.month?.trim(); // YYYY-MM
+      const fy = query.fy?.trim(); // YYYY-YY
+
+      const where: Prisma.LedgerEntryWhereInput = {};
+      if (entryType && ["DONATION", "REFUND", "EXPENSE", "REVERSAL"].includes(entryType)) {
+        where.entryType = entryType as "DONATION" | "REFUND" | "EXPENSE" | "REVERSAL";
+      }
+      if (cause) where.cause = cause;
+      if (month && /^\d{4}-\d{2}$/.test(month)) {
+        const [y, m] = month.split("-").map(Number);
+        const start = new Date(Date.UTC(y, m - 1, 1));
+        const end = new Date(Date.UTC(y, m, 0, 23, 59, 59, 999));
+        where.createdAt = { gte: start, lte: end };
+      } else if (fy && /^\d{4}-\d{2}$/.test(fy)) {
+        const startYear = parseInt(fy.split("-")[0], 10);
+        const start = new Date(Date.UTC(startYear, 3, 1)); // April 1
+        const end = new Date(Date.UTC(startYear + 1, 2, 31, 23, 59, 59, 999)); // March 31
+        where.createdAt = { gte: start, lte: end };
+      }
+
+      const [entries, allEntries, referralDonations, rzpSuccessAgg, rzpLedgerAgg] = await Promise.all([
+        prisma.ledgerEntry.findMany({
+          where,
+          orderBy: { createdAt: "desc" },
+          take: 500,
+          include: { createdBy: { select: { id: true, email: true } } },
+        }),
+        prisma.ledgerEntry.findMany({
+          where,
+          select: { entryType: true, cause: true, amountPaisa: true },
+        }),
+        prisma.donation.findMany({
+          where: {
+            referralCodeId: { not: null },
+            settlementStatus: { in: ["SETTLED", "PARTIALLY_REFUNDED"] },
+          },
+          select: {
+            amountPaisa: true,
+            referralCode: {
+              select: {
+                code: true,
+                leaderNode: {
+                  select: {
+                    id: true,
+                    leadershipLevel: true,
+                    supporter: { select: { displayName: true } },
+                  },
+                },
+              },
+            },
+          },
+        }),
+        prisma.paymentTransaction.aggregate({
+          where: { gatewayName: "RAZORPAY", status: "SUCCESS" },
+          _sum: { amountPaisa: true },
+          _count: { id: true },
+        }),
+        prisma.ledgerEntry.aggregate({
+          where: { entryType: "DONATION", gatewayPaymentId: { startsWith: "pay_" } },
+          _sum: { amountPaisa: true },
+          _count: { id: true },
+        }),
+      ]);
+
+      // Cause-wise summary
+      const causeMap = new Map<
+        string,
+        { cause: string; collectedPaisa: bigint; refundedPaisa: bigint; spentPaisa: bigint; reversalPaisa: bigint; balancePaisa: bigint }
+      >();
+      for (const e of allEntries) {
+        const cur = causeMap.get(e.cause) || {
+          cause: e.cause,
+          collectedPaisa: BigInt(0),
+          refundedPaisa: BigInt(0),
+          spentPaisa: BigInt(0),
+          reversalPaisa: BigInt(0),
+          balancePaisa: BigInt(0),
+        };
+        if (e.entryType === "DONATION") cur.collectedPaisa += e.amountPaisa;
+        else if (e.entryType === "REFUND") cur.refundedPaisa += e.amountPaisa;
+        else if (e.entryType === "EXPENSE") cur.spentPaisa += e.amountPaisa;
+        else if (e.entryType === "REVERSAL") cur.reversalPaisa += e.amountPaisa;
+        cur.balancePaisa = cur.collectedPaisa - cur.refundedPaisa - cur.spentPaisa - cur.reversalPaisa;
+        causeMap.set(e.cause, cur);
+      }
+
+      // Leader-wise collection summary
+      const leaderMap = new Map<string, { code: string; leaderName: string; count: number; totalPaisa: bigint }>();
+      for (const d of referralDonations) {
+        if (!d.referralCode) continue;
+        const key = d.referralCode.code;
+        const cur = leaderMap.get(key) || {
+          code: key,
+          leaderName: d.referralCode.leaderNode?.supporter?.displayName || "Unassigned Leader",
+          count: 0,
+          totalPaisa: BigInt(0),
+        };
+        cur.count += 1;
+        cur.totalPaisa += d.amountPaisa;
+        leaderMap.set(key, cur);
+      }
+
+      const rzpGatewayTotalPaisa = rzpSuccessAgg._sum.amountPaisa || BigInt(0);
+      const rzpLedgerTotalPaisa = rzpLedgerAgg._sum.amountPaisa || BigInt(0);
+      const mismatchPaisa = rzpGatewayTotalPaisa - rzpLedgerTotalPaisa;
+
+      return reply.send(
+        sanitizeBigInt({
+          success: true,
+          currentFy: getIndianFinancialYear(),
+          entries,
+          causeSummary: Array.from(causeMap.values()),
+          leaderCollectionReport: Array.from(leaderMap.values()),
+          razorpayReconciliation: {
+            gatewaySuccessCount: rzpSuccessAgg._count.id,
+            gatewaySuccessTotalPaisa: rzpGatewayTotalPaisa.toString(),
+            ledgerCount: rzpLedgerAgg._count.id,
+            ledgerTotalPaisa: rzpLedgerTotalPaisa.toString(),
+            mismatchPaisa: mismatchPaisa.toString(),
+            mismatchFlag: mismatchPaisa !== BigInt(0),
+          },
+        })
+      );
+    } catch (err: unknown) {
+      const error = err as Error;
+      return reply.code(500).send({ success: false, error: error.message });
+    }
+  });
+
+  // POST /api/admin/ledger/reversal — Append REVERSAL entry (never edits/deletes existing rows)
+  app.post("/api/admin/ledger/reversal", async (request, reply) => {
+    try {
+      const session = getCurrentSession(request);
+      if (!session) {
+        return reply.code(401).send({ success: false, error: "Authentication required" });
+      }
+      const user = await prisma.userAccount.findUnique({
+        where: { id: session.userId, isActive: true },
+        include: { userRoles: true },
+      });
+      if (!user?.userRoles.some((r) => r.roleId === "ADMIN")) {
+        return reply.code(403).send({ success: false, error: "Requires ADMIN role." });
+      }
+
+      const body = (request.body || {}) as Record<string, unknown>;
+      const targetEntryId = String(body.entryId || "").trim();
+      const reason = String(body.reason || "").trim();
+      if (!targetEntryId || !reason) {
+        return reply.code(400).send({ success: false, error: "entryId and reason are required for a ledger reversal." });
+      }
+
+      const original = await prisma.ledgerEntry.findUnique({ where: { id: targetEntryId } });
+      if (!original) {
+        return reply.code(404).send({ success: false, error: "Target ledger entry not found." });
+      }
+
+      const existingReversal = await prisma.ledgerEntry.findFirst({
+        where: { reversesEntryId: targetEntryId, entryType: "REVERSAL" },
+      });
+      if (existingReversal) {
+        return reply.code(409).send({ success: false, error: "This ledger entry has already been reversed." });
+      }
+
+      const reversal = await prisma.ledgerEntry.create({
+        data: {
+          entryType: "REVERSAL",
+          amountPaisa: original.amountPaisa,
+          currency: original.currency,
+          cause: original.cause,
+          donationId: original.donationId,
+          refundId: original.refundId,
+          expenseId: original.expenseId,
+          reversesEntryId: original.id,
+          gatewayPaymentId: original.gatewayPaymentId,
+          reference: `REV-${original.reference || original.id.slice(0, 8)}`,
+          notes: `Reversal of ${original.id}: ${reason}`,
+          createdByUserId: session.userId,
+        },
+      });
+
+      await recordAuditLog({
+        actorUserId: session.userId,
+        action: "LEDGER_ENTRY_REVERSED",
+        targetEntity: "ledger_entries",
+        targetId: reversal.id,
+        clientIp: getClientIp(request),
+        sanitizedDiff: {
+          reversedEntryId: original.id,
+          amountPaisa: original.amountPaisa.toString(),
+          cause: original.cause,
+          reason,
+        },
+      });
+
+      return reply.code(201).send(sanitizeBigInt({ success: true, reversal }));
     } catch (err: unknown) {
       const error = err as Error;
       return reply.code(500).send({ success: false, error: error.message });

@@ -104,15 +104,21 @@ export function Footer() {
               <div className="flex items-center gap-3">
                 <Phone className="w-4 h-4 text-spiritual-gold flex-shrink-0" />
                 <div className="flex flex-wrap gap-x-3 gap-y-1">
-                  {siteConfig.contact.phones.map((p) => (
-                    <a
-                      key={p.value}
-                      href={`tel:${p.value}`}
-                      className="hover:text-spiritual-gold transition-colors font-mono"
-                    >
-                      {p.display}
-                    </a>
-                  ))}
+                  {siteConfig.contact.phones.map((p, idx) =>
+                    p.value ? (
+                      <a
+                        key={idx}
+                        href={`tel:${p.value}`}
+                        className="hover:text-spiritual-gold transition-colors font-mono"
+                      >
+                        {p.display}
+                      </a>
+                    ) : (
+                      <span key={idx} className="font-mono text-spiritual-sand/75">
+                        {p.display}
+                      </span>
+                    )
+                  )}
                 </div>
               </div>
 
@@ -138,15 +144,24 @@ export function Footer() {
           </div>
         </div>
 
-        {/* Bottom Bar: Copyright & Back to Top */}
-        <div className="pt-8 flex flex-col sm:flex-row items-center justify-between text-xs text-spiritual-sand/60 gap-4">
-          <p>
-            © {currentYear} Gurusthan Arunachalam • Established by Vasudhaika Foundation. All rights reserved.
+        {/* Bottom Bar: Copyright, Policies & Back to Top */}
+        <div className="pt-8 flex flex-col md:flex-row items-center justify-between text-xs text-spiritual-sand/60 gap-4">
+          <p className="text-center md:text-left">
+            © {currentYear} {siteConfig.name} • {siteConfig.legal.legalName}. All rights reserved.
           </p>
-          <div className="flex items-center gap-6">
-            <span className="text-[11px] text-spiritual-sand/50">
-              Reference Website Environment
-            </span>
+          <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2">
+            <Link href="/privacy-policy" className="hover:text-spiritual-gold transition-colors">
+              Privacy Policy
+            </Link>
+            <Link href="/terms" className="hover:text-spiritual-gold transition-colors">
+              Terms & Conditions
+            </Link>
+            <Link href="/refund-policy" className="hover:text-spiritual-gold transition-colors">
+              Refund Policy
+            </Link>
+            <Link href="/contact" className="hover:text-spiritual-gold transition-colors">
+              Contact Us
+            </Link>
             <button
               onClick={scrollToTop}
               className="inline-flex items-center gap-1.5 text-spiritual-gold hover:text-spiritual-ivory transition-colors cursor-pointer"

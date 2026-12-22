@@ -233,6 +233,7 @@ model UserAccount {
   auditActions        AuditLog[]               @relation("AuditActor")
   createdEvents       Event[]                  @relation("EventCreator")
   createdExpenses     Expense[]                @relation("ExpenseCreator")
+  ledgerEntries       LedgerEntry[]            @relation("LedgerCreator")
   approvedExpenses    Expense[]                @relation("ExpenseApprover")
   sessions            UserSession[]            @relation("SessionOwner")
   revokedSessions     UserSession[]            @relation("SessionRevoker")
@@ -981,4 +982,36 @@ model Notification {
 
   @@index([userId, isRead, createdAt])
   @@map("notifications")
+}
+
+enum LedgerEntryType {
+  DONATION
+  REFUND
+  EXPENSE
+  REVERSAL
+}
+
+model LedgerEntry {
+  id               String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  entryType        LedgerEntryType @map("entry_type")
+  amountPaisa      BigInt          @map("amount_paisa")
+  currency         String          @default("INR") @db.VarChar(3)
+  cause            String          @db.VarChar(60)
+  donationId       String?         @map("donation_id") @db.Uuid
+  refundId         String?         @map("refund_id") @db.Uuid
+  expenseId        String?         @map("expense_id") @db.Uuid
+  reversesEntryId  String?         @map("reverses_entry_id") @db.Uuid
+  gatewayPaymentId String?         @map("gateway_payment_id") @db.VarChar(120)
+  reference        String?         @db.VarChar(120)
+  notes            String?         @db.Text
+  createdByUserId  String?         @map("created_by_user_id") @db.Uuid
+  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz
+
+  createdBy UserAccount? @relation("LedgerCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  @@index([entryType, createdAt])
+  @@index([cause, createdAt])
+  @@index([donationId])
+  @@index([gatewayPaymentId])
+  @@map("ledger_entries")
 }

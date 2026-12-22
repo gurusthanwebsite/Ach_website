@@ -161,6 +161,21 @@ export async function adminExpenseRoutes(app: FastifyInstance) {
         },
       });
 
+      if (status === "APPROVED" && existing.status !== "APPROVED") {
+        await prisma.ledgerEntry.create({
+          data: {
+            entryType: "EXPENSE",
+            amountPaisa: BigInt(updated.amountPaise),
+            currency: "INR",
+            cause: updated.category,
+            expenseId: updated.id,
+            reference: updated.reference || updated.title,
+            notes: `Approved expense: ${updated.title}`,
+            createdByUserId: auth.session.userId,
+          },
+        });
+      }
+
       await recordAuditLog({
         actorUserId: auth.session.userId,
         action: status === "APPROVED" ? "EXPENSE_APPROVED" : "EXPENSE_REJECTED",

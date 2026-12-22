@@ -1664,7 +1664,7 @@ export function EventsManagementSection() {
                 <input
                   type="tel"
                   required
-                  placeholder="+91 98765 43210"
+                  placeholder="+91 XXXXX XXXXX"
                   value={volForm.contactPhone}
                   onChange={(e) => setVolForm({ ...volForm, contactPhone: e.target.value })}
                   className="w-full px-3 py-2 bg-[#FCFBF7] border border-[#D9CEBD] rounded-xl text-xs text-[#2C221E]"

@@ -209,8 +209,8 @@ async function run() {
   const leadSupps = await fetch(`${WEB_URL}/api/leader/supporters`, { headers: { Cookie: leadCookie } });
   check(leadSupps.status === 200, "GET /api/leader/supporters succeeds for active leader");
 
-  // 5. Donations, Referrals, Claims, Receipts & Refunds
-  const guestDonRes = await fetch(`${WEB_URL}/api/donations`, {
+  // 5. Donations (unverified POST /api/donations disabled -> 410), Admin Offline, Receipts & Refunds
+  const disabledDonRes = await fetch(`${WEB_URL}/api/donations`, {
     method: "POST",
     headers: { Origin: TRUSTED_ORIGIN, "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -218,12 +218,23 @@ async function run() {
       purpose: "ANNADANAM",
       legalName: "Phase5 QA Guest Donor",
       phone: "+919999000511",
-      pan: "PQRST5678U",
-      is80gRequested: true,
+    }),
+  });
+  check(disabledDonRes.status === 410, `Unverified POST /api/donations disabled (${disabledDonRes.status})`);
+
+  const guestDonRes = await fetch(`${WEB_URL}/api/admin/donations`, {
+    method: "POST",
+    headers: { Origin: TRUSTED_ORIGIN, Cookie: adminCookie, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      amount: 250,
+      purpose: "ANNADANAM",
+      legalName: "Phase5 QA Guest Donor",
+      phone: "+919999000511",
+      paymentMethod: "CASH",
     }),
   });
   const guestDonJson = await guestDonRes.json();
-  check(guestDonRes.status === 201 && Boolean(guestDonJson.donation?.id), `Guest POST /api/donations creates donation (${guestDonRes.status})`);
+  check(guestDonRes.status === 201 && Boolean(guestDonJson.donation?.id), `Admin offline POST /api/admin/donations creates donation (${guestDonRes.status})`);
   const testDonationId = guestDonJson.donation?.id;
 
   const adminDonations = await fetch(`${WEB_URL}/api/admin/donations?limit=10`, { headers: { Cookie: adminCookie } });

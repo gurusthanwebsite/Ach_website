@@ -614,7 +614,7 @@ export default function EventDetailPage() {
                     <input
                       type="tel"
                       required
-                      placeholder="+91 98765 43210"
+                      placeholder="+91 XXXXX XXXXX"
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
                       className="w-full px-3.5 py-2.5 bg-[#FCFBF7] border border-[#D9CEBD] rounded-xl text-xs text-[#2C221E] focus:outline-none focus:ring-2 focus:ring-[#C5A059]"
@@ -820,7 +820,7 @@ export default function EventDetailPage() {
                   <input
                     type="tel"
                     required
-                    placeholder="+91 98765 43210"
+                    placeholder="+91 XXXXX XXXXX"
                     value={cancelPhone}
                     onChange={(e) => setCancelPhone(e.target.value)}
                     className="w-full px-3.5 py-2.5 bg-[#FCFBF7] border border-[#D9CEBD] rounded-xl text-xs text-[#2C221E] focus:outline-none focus:ring-2 focus:ring-[#C5A059]"

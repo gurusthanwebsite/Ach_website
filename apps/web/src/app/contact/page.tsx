@@ -58,29 +58,24 @@ export default function ContactPage() {
               </p>
 
               <div className="space-y-4 p-6 bg-spiritual-mist border border-spiritual-gold/25 rounded-sm text-sm text-spiritual-earth/85 font-light">
+                <div>
+                  <strong className="block text-spiritual-earth font-medium">Registered Legal Name:</strong>
+                  <p className="leading-relaxed mt-0.5">{siteConfig.legal.legalName}</p>
+                </div>
+
                 <div className="flex items-start gap-3">
                   <MapPin className="w-5 h-5 text-spiritual-gold flex-shrink-0 mt-0.5" />
                   <div>
-                    <strong className="block text-spiritual-earth font-medium">Sanctuary Address:</strong>
-                    <p className="leading-relaxed mt-0.5">{siteConfig.contact.address.full}</p>
+                    <strong className="block text-spiritual-earth font-medium">Official Address:</strong>
+                    <p className="leading-relaxed mt-0.5">{siteConfig.legal.officialAddress}</p>
                   </div>
                 </div>
 
                 <div className="flex items-start gap-3">
                   <Phone className="w-5 h-5 text-spiritual-gold flex-shrink-0 mt-0.5" />
                   <div>
-                    <strong className="block text-spiritual-earth font-medium">Phone Numbers:</strong>
-                    <div className="flex flex-wrap gap-x-4 mt-0.5">
-                      {siteConfig.contact.phones.map((p) => (
-                        <a
-                          key={p.value}
-                          href={`tel:${p.value}`}
-                          className="hover:text-spiritual-goldDark font-mono transition-colors"
-                        >
-                          {p.display}
-                        </a>
-                      ))}
-                    </div>
+                    <strong className="block text-spiritual-earth font-medium">Phone:</strong>
+                    <p className="font-mono mt-0.5">{siteConfig.legal.officialPhone}</p>
                   </div>
                 </div>
 
@@ -89,11 +84,19 @@ export default function ContactPage() {
                   <div>
                     <strong className="block text-spiritual-earth font-medium">Email Address:</strong>
                     <a
-                      href={`mailto:${siteConfig.contact.email}`}
+                      href={`mailto:${siteConfig.legal.officialEmail}`}
                       className="hover:text-spiritual-goldDark transition-colors block mt-0.5"
                     >
-                      {siteConfig.contact.email}
+                      {siteConfig.legal.officialEmail}
                     </a>
+                  </div>
+                </div>
+
+                <div className="flex items-start gap-3">
+                  <Clock className="w-5 h-5 text-spiritual-gold flex-shrink-0 mt-0.5" />
+                  <div>
+                    <strong className="block text-spiritual-earth font-medium">Working Hours:</strong>
+                    <p className="mt-0.5">{siteConfig.legal.workingHours}</p>
                   </div>
                 </div>
               </div>
@@ -113,14 +116,6 @@ export default function ContactPage() {
             {/* Right Column: Contact Form (7 cols) */}
             <div className="lg:col-span-7">
               <div className="bg-white p-8 sm:p-10 rounded-sm border border-spiritual-gold/35 shadow-sacred relative">
-                {/* Demo Notice Banner */}
-                <div className="flex items-start gap-2.5 p-3.5 bg-spiritual-sand/30 border border-spiritual-gold/30 rounded text-xs text-spiritual-earth mb-8">
-                  <AlertCircle className="w-4 h-4 text-spiritual-saffron flex-shrink-0 mt-0.5" />
-                  <p>
-                    <strong>Reference Demo Form:</strong> Submissions in this preview mode do not transmit data to an external server. Please use our direct phone numbers for immediate inquiries.
-                  </p>
-                </div>
-
                 <h3 className="text-2xl font-serif text-spiritual-earth mb-2">
                   Send a Message to Gurusthan
                 </h3>
@@ -176,7 +171,7 @@ export default function ContactPage() {
                           type="tel"
                           value={formData.phone}
                           onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                          placeholder="+91 98765 43210"
+                          placeholder="+91 XXXXX XXXXX"
                           className="w-full px-4 py-2.5 text-sm bg-spiritual-ivory/60 border border-spiritual-sand rounded-sm focus:outline-none focus:border-spiritual-gold"
                         />
                       </div>

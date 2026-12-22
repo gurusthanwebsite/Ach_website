@@ -433,7 +433,7 @@ export default function SupporterRegisterPage() {
                       type="tel"
                       value={referralByPhone}
                       onChange={(e) => setReferralByPhone(e.target.value)}
-                      placeholder="e.g. +91 98765 43210"
+                      placeholder="e.g. +91 XXXXX XXXXX"
                       required
                       className="w-full px-3.5 py-2.5 text-sm rounded border border-spiritual-sand focus:border-spiritual-gold focus:outline-none bg-spiritual-ivory/30"
                     />

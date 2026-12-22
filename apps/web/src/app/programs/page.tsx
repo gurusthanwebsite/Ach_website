@@ -34,16 +34,6 @@ export default function ProgramsPage() {
         image="https://images.unsplash.com/photo-1545205597-3d9d02c29597?auto=format&fit=crop&w=2000&q=85"
       />
 
-      {/* DEMO NOTICE BANNER */}
-      <div className="bg-spiritual-sand/40 border-b border-spiritual-gold/30 py-3.5 px-4 text-center">
-        <div className="max-w-4xl mx-auto flex items-center justify-center gap-2 text-xs text-spiritual-earth">
-          <AlertCircle className="w-4 h-4 text-spiritual-saffron flex-shrink-0" />
-          <span>
-            <strong>Reference Prototype:</strong> All event dates, retreat schedules, and registrations shown below are realistic placeholders for design demonstration.
-          </span>
-        </div>
-      </div>
-
       {/* SECTION: ALL PROGRAMS */}
       <section className="py-24 bg-spiritual-ivory px-4 sm:px-6 lg:px-8">
         <div className="max-w-7xl mx-auto">
@@ -160,7 +150,7 @@ export default function ProgramsPage() {
                 <input
                   type="tel"
                   required
-                  placeholder="+91 98765 43210"
+                  placeholder="+91 XXXXX XXXXX"
                   className="w-full px-3 py-2 text-sm bg-white border border-spiritual-sand rounded-sm focus:outline-none focus:border-spiritual-gold"
                 />
               </div>

@@ -212,7 +212,7 @@ export default function ConnectLoginPage() {
                     type="tel"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
-                    placeholder="98765 43210"
+                    placeholder="98XXX XXXXX"
                     maxLength={14}
                     required
                     autoFocus

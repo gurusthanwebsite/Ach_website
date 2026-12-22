@@ -1,8 +1,7 @@
 import { MetadataRoute } from "next";
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  // Configurable base URL for canonical indexing
-  const baseUrl = "https://gurusthan-arunachalam.local";
+  const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL || "https://gurusthan.org").replace(/\/$/, "");
 
   const routes = [
     "",
@@ -11,9 +10,14 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/meditation",
     "/programs",
     "/seva",
+    "/events",
+    "/donate",
     "/visit",
     "/gallery",
     "/contact",
+    "/privacy-policy",
+    "/terms",
+    "/refund-policy",
   ];
 
   return routes.map((route) => ({

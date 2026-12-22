@@ -4,6 +4,7 @@ import { PageHero } from "@/components/shared/PageHero";
 import { SectionHeading } from "@/components/shared/SectionHeading";
 import { Button } from "@/components/shared/Button";
 import { Sparkles, Heart, Compass, Shield, Sun, CheckCircle } from "lucide-react";
+import { siteConfig } from "@/data/site";
 
 export const metadata = {
   title: "About Us | Gurusthan Arunachalam",
@@ -177,6 +178,37 @@ export default function AboutPage() {
               <p className="text-sm text-spiritual-sand font-light leading-relaxed">
                 To serve pilgrims with pure vegetarian Guruprasadam food, provide free access to pyramid meditation spaces, and support individual inner awakening without sectarian divides or financial barriers.
               </p>
+            </div>
+          </div>
+
+          <div className="max-w-4xl mx-auto mb-12 bg-spiritual-earth/40 border border-spiritual-gold/25 p-8 rounded-sm">
+            <span className="text-xs uppercase tracking-widest text-spiritual-gold font-semibold block mb-2">
+              Statutory & Registration Details
+            </span>
+            <h3 className="text-xl font-serif text-spiritual-ivory mb-4">
+              Trust & Compliance Disclosure
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs text-spiritual-sand font-light">
+              <div>
+                <span className="text-spiritual-gold/80 block uppercase tracking-wider text-[10px]">Registered Legal Name</span>
+                <span className="text-spiritual-ivory font-medium">{siteConfig.legal.legalName}</span>
+              </div>
+              <div>
+                <span className="text-spiritual-gold/80 block uppercase tracking-wider text-[10px]">Registration Number</span>
+                <span className="text-spiritual-ivory font-mono">{siteConfig.legal.registrationNumber}</span>
+              </div>
+              <div>
+                <span className="text-spiritual-gold/80 block uppercase tracking-wider text-[10px]">Organization PAN</span>
+                <span className="text-spiritual-ivory font-mono">{siteConfig.legal.pan}</span>
+              </div>
+              <div>
+                <span className="text-spiritual-gold/80 block uppercase tracking-wider text-[10px]">80G Status</span>
+                <span className="text-spiritual-ivory">{siteConfig.legal.eightyGStatus}</span>
+              </div>
+              <div className="sm:col-span-2">
+                <span className="text-spiritual-gold/80 block uppercase tracking-wider text-[10px]">Official Address</span>
+                <span className="text-spiritual-ivory">{siteConfig.legal.officialAddress}</span>
+              </div>
             </div>
           </div>
 

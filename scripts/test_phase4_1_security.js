@@ -292,24 +292,24 @@ async function run() {
     }
     check(existingCompatOk, `Existing encrypted PAN records (${encryptedDonors.length}) decrypt & match blind index`);
 
-    // Concurrent refund test on isolated donation
-    const isoDonationRes = await fetch(`${API_URL}/api/donations`, {
+    // Concurrent refund test on isolated donation (via ADMIN offline donation since unverified POST /api/donations is disabled)
+    const isoDonationRes = await fetch(`${API_URL}/api/admin/donations`, {
       method: "POST",
-      headers: { Origin: TRUSTED_ORIGIN, "Content-Type": "application/json" },
+      headers: { Origin: TRUSTED_ORIGIN, Cookie: adminCookie, "Content-Type": "application/json" },
       body: JSON.stringify({
         amount: 100,
         purpose: "ANNADANAM",
         legalName: "Phase41 Isolated Test Donor",
         phone: "+919999000499",
-        pan: "ZZZPA9999Z",
+        paymentMethod: "CASH",
       }),
     });
     const isoDonationJson = await isoDonationRes.json();
     check(isoDonationRes.status === 201 && !JSON.stringify(isoDonationJson).includes("panEncrypted"), "Isolated test donation created without exposing panEncrypted");
     const isoDonationId = isoDonationJson.donation.id;
-    const isoDonorId = isoDonationJson.donation.donor.id;
+    const isoDonorId = isoDonationJson.donation.donorId;
     cleanup.donationIds.push(isoDonationId);
-    cleanup.donorIds.push(isoDonorId);
+    if (isoDonorId) cleanup.donorIds.push(isoDonorId);
 
     // Fire two concurrent ₹80 refunds against ₹100 donation
     const [ref1, ref2] = await Promise.all([

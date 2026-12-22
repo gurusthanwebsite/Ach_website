@@ -184,7 +184,7 @@ export default function SevaPage() {
                 <input
                   type="tel"
                   required
-                  placeholder="+91 98765 43210"
+                  placeholder="+91 XXXXX XXXXX"
                   className="w-full px-3 py-2 text-sm bg-white border border-spiritual-sand rounded-sm focus:outline-none focus:border-spiritual-gold"
                 />
               </div>

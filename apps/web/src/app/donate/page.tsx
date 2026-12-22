@@ -88,9 +88,11 @@ function DonateContent() {
   // Submission state
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [infoNotice, setInfoNotice] = useState<string | null>(null);
   const [completedDonation, setCompletedDonation] = useState<{
     id: string;
     receiptNumber: string;
+    paymentId: string;
     amountRupees: number;
     purpose: string;
     donorName: string;
@@ -124,12 +126,28 @@ function DonateContent() {
     }
   };
 
+  const loadRazorpayScript = (): Promise<boolean> => {
+    return new Promise((resolve) => {
+      if (typeof window !== "undefined" && (window as unknown as { Razorpay?: unknown }).Razorpay) {
+        resolve(true);
+        return;
+      }
+      const script = document.createElement("script");
+      script.src = "https://checkout.razorpay.com/v1/checkout.js";
+      script.async = true;
+      script.onload = () => resolve(true);
+      script.onerror = () => resolve(false);
+      document.body.appendChild(script);
+    });
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setInfoNotice(null);
 
     if (!amount || amount < 10) {
-      setError("Please specify a valid seva offering of at least ₹10.");
+      setError("Please specify a valid contribution amount of at least ₹10.");
       return;
     }
     if (!legalName.trim()) {
@@ -137,17 +155,24 @@ function DonateContent() {
       return;
     }
     if (!phone.trim() || phone.trim().length < 10) {
-      setError("Please enter a valid contact phone number.");
+      setError("Please enter a valid contact mobile number.");
       return;
     }
 
     try {
       setSubmitting(true);
-      const res = await fetch("/api/donations", {
+      const loaded = await loadRazorpayScript();
+      if (!loaded) {
+        setError("Unable to load Razorpay Checkout. Please check your internet connection and try again.");
+        setSubmitting(false);
+        return;
+      }
+
+      const orderRes = await fetch("/api/donations/order", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          amount: amount,
+          amount,
           amountRupees: amount,
           purpose: selectedPurpose,
           donorType,
@@ -164,34 +189,107 @@ function DonateContent() {
           stateProvince: state.trim() || undefined,
           postalCode: postalCode.trim() || undefined,
           referralCode: referralCode.trim() || undefined,
-          paymentMethod,
           notes: notes.trim() || undefined,
         }),
       });
 
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        setError(data.error || "Unable to record seva donation. Please try again.");
+      const orderData = await orderRes.json();
+      if (!orderRes.ok || !orderData.success) {
+        setError(orderData.error || "Unable to initiate contribution order. Please try again.");
+        setSubmitting(false);
         return;
       }
 
-      setCompletedDonation({
-        id: data.donation.id,
-        receiptNumber: data.donation.receiptNumber || "PENDING",
-        amountRupees: data.donation.amountRupees || amount,
-        purpose: data.donation.purpose || selectedPurpose,
-        donorName: legalName.trim(),
-        date: new Date().toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" }),
-        paymentMethod,
-        status: data.donation.settlementStatus || "SETTLED",
-        is80gCompliant: false,
+      const RazorpayCtor = (window as unknown as {
+        Razorpay: new (opts: Record<string, unknown>) => {
+          open: () => void;
+          on: (event: string, cb: (resp: { error?: { description?: string } }) => void) => void;
+        };
+      }).Razorpay;
+
+      const rzp = new RazorpayCtor({
+        key: orderData.keyId,
+        amount: orderData.amountPaisa,
+        currency: orderData.currency || "INR",
+        name: "Gurusthan Arunachalam",
+        description: `Voluntary Contribution: ${activePurposeObj.title}`,
+        order_id: orderData.orderId,
+        prefill: {
+          name: legalName.trim(),
+          contact: phone.trim(),
+          email: email.trim() || undefined,
+        },
+        notes: {
+          cause: selectedPurpose,
+          donationId: orderData.donationId,
+        },
+        theme: {
+          color: "#231812",
+        },
+        modal: {
+          ondismiss: () => {
+            setSubmitting(false);
+            setInfoNotice("Checkout window was closed before completing payment. You can review your details and retry anytime.");
+          },
+        },
+        handler: async (response: {
+          razorpay_order_id: string;
+          razorpay_payment_id: string;
+          razorpay_signature: string;
+        }) => {
+          try {
+            const verifyRes = await fetch("/api/donations/verify", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                donationId: orderData.donationId,
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+              }),
+            });
+            const verifyData = await verifyRes.json();
+            if (!verifyRes.ok || !verifyData.success) {
+              setError(verifyData.error || "Payment verification failed. Please contact support with your Payment ID.");
+              setSubmitting(false);
+              return;
+            }
+
+            setCompletedDonation({
+              id: orderData.donationId,
+              receiptNumber: verifyData.receiptNumber,
+              paymentId: verifyData.paymentId,
+              amountRupees: verifyData.amountRupees || amount,
+              purpose: verifyData.purpose || selectedPurpose,
+              donorName: legalName.trim(),
+              date: new Date().toLocaleDateString("en-IN", { day: "numeric", month: "long", year: "numeric" }),
+              paymentMethod: "RAZORPAY",
+              status: "PAID",
+              is80gCompliant: false,
+            });
+            setSubmitting(false);
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          } catch {
+            setError("Unable to verify payment signature. Please contact support.");
+            setSubmitting(false);
+          }
+        },
       });
 
-      // Scroll to top of confirmation
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      rzp.on("payment.failed", async (resp) => {
+        const desc = resp?.error?.description || "Payment was declined or failed.";
+        await fetch(`/api/donations/${orderData.donationId}/failed`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ reason: desc }),
+        }).catch(() => {});
+        setError(`${desc} You may retry your contribution below.`);
+        setSubmitting(false);
+      });
+
+      rzp.open();
     } catch {
-      setError("A network error occurred while connecting to the donation gateway.");
-    } finally {
+      setError("A network error occurred while connecting to the payment gateway.");
       setSubmitting(false);
     }
   };
@@ -254,11 +352,11 @@ function DonateContent() {
               </div>
               <div>
                 <span className="text-[#8A7969] block">Payment Channel:</span>
-                <span className="font-medium text-[#231812]">{completedDonation.paymentMethod.replace(/_/g, " ")} (Simulated)</span>
+                <span className="font-medium text-[#231812]">Razorpay ({completedDonation.paymentId})</span>
               </div>
               <div>
-                <span className="text-[#8A7969] block">Tax Exemption:</span>
-                <span className="font-medium text-[#8A7969]">Non-80G Seva Offering</span>
+                <span className="text-[#8A7969] block">Contribution Nature:</span>
+                <span className="font-medium text-[#231812]">Voluntary Seva Contribution</span>
               </div>
             </div>
 
@@ -280,7 +378,7 @@ function DonateContent() {
               If you have registered for Gurusthan Connect with your mobile number, this offering will automatically reflect in your devotee dashboard under verified contributions.
             </p>
             <p className="text-[11px] text-[#8A7969] italic">
-              Notice: Receipts generated in this phase represent religious and spiritual seva contributions and do not carry 80G tax deductions.
+              Statutory Notice: This is a voluntary spiritual and charitable contribution, not a commercial product purchase. 80G tax exemption status: TODO-CONFIRM.
             </p>
           </div>
 
@@ -291,8 +389,17 @@ function DonateContent() {
               className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded text-xs font-sans tracking-wider uppercase bg-[#F3EDE2] text-[#231812] hover:bg-[#EADDC7] border border-[#C5A15A]/40 transition-colors"
             >
               <Printer className="w-4 h-4 text-[#947228]" />
-              <span>Print Sacred Receipt</span>
+              <span>Print Receipt</span>
             </button>
+            <a
+              href={`/api/donations/${completedDonation.id}/receipt/pdf`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded text-xs font-sans tracking-wider uppercase bg-[#231812] text-[#FAF7F2] hover:bg-[#3A281E] transition-colors"
+            >
+              <FileText className="w-4 h-4 text-[#C5A15A]" />
+              <span>Download PDF (Signed-In)</span>
+            </a>
             <button
               onClick={() => {
                 setCompletedDonation(null);
@@ -480,7 +587,7 @@ function DonateContent() {
                           required
                           value={phone}
                           onChange={(e) => setPhone(e.target.value)}
-                          placeholder="+91 98765 43210"
+                          placeholder="+91 XXXXX XXXXX"
                           className="w-full pl-9 pr-3 py-2 rounded border border-[#E5DECF] bg-white text-xs text-[#231812] focus:outline-none focus:border-[#C5A15A]"
                         />
                       </div>
@@ -552,38 +659,26 @@ function DonateContent() {
                 </div>
               </div>
 
-              {/* 4. Payment Gateway Selection */}
-              <div>
-                <label className="block text-xs font-serif uppercase tracking-wider text-[#5A4B41] font-semibold mb-3">
-                  4. Payment Mode (Sandbox Simulation)
-                </label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {[
-                    { id: "UPI", label: "UPI (GPay / PhonePe)", icon: CreditCard },
-                    { id: "NET_BANKING", label: "Net Banking", icon: Building },
-                    { id: "DEBIT_CARD", label: "Debit Card", icon: CreditCard },
-                    { id: "CREDIT_CARD", label: "Credit Card", icon: CreditCard },
-                  ].map((m) => {
-                    const isSelected = paymentMethod === m.id;
-                    const Icon = m.icon;
-                    return (
-                      <button
-                        type="button"
-                        key={m.id}
-                        onClick={() => setPaymentMethod(m.id as any)}
-                        className={`p-3 rounded border text-left flex flex-col justify-between transition-all ${
-                          isSelected
-                            ? "bg-[#FAF7F2] border-[#947228] text-[#231812]"
-                            : "border-[#E5DECF] text-[#7A695B] hover:bg-[#FCFAF7]"
-                        }`}
-                      >
-                        <Icon className={`w-4 h-4 mb-2 ${isSelected ? "text-[#947228]" : "text-[#A89887]"}`} />
-                        <span className="text-[11px] font-medium leading-tight">{m.label}</span>
-                      </button>
-                    );
-                  })}
+              {/* 4. Payment Gateway */}
+              <div className="p-4 rounded-lg bg-[#FAF7F2] border border-[#EAE2D5] space-y-2">
+                <div className="flex items-center gap-2 text-xs font-serif uppercase tracking-wider text-[#5A4B41] font-semibold">
+                  <CreditCard className="w-4 h-4 text-[#947228]" />
+                  <span>4. Secure Payment via Razorpay</span>
                 </div>
+                <p className="text-[11px] text-[#6E5D4F] leading-relaxed">
+                  You will be redirected to Razorpay Checkout supporting UPI, Debit/Credit Cards, and Net Banking. Total payable: <strong className="text-[#231812]">₹{amount.toLocaleString("en-IN")}</strong> with zero hidden charges.
+                </p>
+                <p className="text-[11px] text-[#7A695B]">
+                  All contributions are voluntary charitable seva offerings and not a commercial purchase of goods or services.
+                </p>
               </div>
+
+              {infoNotice && (
+                <div className="p-3.5 rounded bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{infoNotice}</span>
+                </div>
+              )}
 
               {error && (
                 <div className="p-3.5 rounded bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
@@ -596,14 +691,14 @@ function DonateContent() {
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full py-3.5 px-6 rounded-lg bg-[#231812] hover:bg-[#3A281E] text-[#FAF7F2] font-serif uppercase tracking-widest text-xs font-semibold shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-60"
+                className="w-full py-3.5 px-6 rounded-lg bg-[#231812] hover:bg-[#3A281E] text-[#FAF7F2] font-serif uppercase tracking-widest text-xs font-semibold shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
               >
                 {submitting ? (
-                  <span>Recording Sacred Offering...</span>
+                  <span>Opening Razorpay Checkout...</span>
                 ) : (
                   <>
                     <Heart className="w-4 h-4 text-[#C5A15A]" />
-                    <span>Complete Offering of ₹{amount.toLocaleString("en-IN")}</span>
+                    <span>Proceed to Pay ₹{amount.toLocaleString("en-IN")}</span>
                   </>
                 )}
               </button>
@@ -641,7 +736,7 @@ function DonateContent() {
               <div className="mt-4 pt-3 border-t border-[#EAE4D9]">
                 <div className="flex items-center gap-2 text-[11px] text-[#6E5D4F]">
                   <Lock className="w-3.5 h-3.5 text-[#947228] shrink-0" />
-                  <span>Secure 256-bit encrypted transaction</span>
+                  <span>Processed securely via Razorpay • Zero hidden charges</span>
                 </div>
               </div>
             </div>
@@ -653,10 +748,10 @@ function DonateContent() {
                 <span>Statutory & Receipt Policy</span>
               </div>
               <p className="text-[11px] leading-relaxed text-[#6E5D4F]">
-                An official electronic receipt with a unique identifier (<code className="font-mono text-[#947228]">REC-YYYYMM-XXXX</code>) is generated immediately upon completion.
+                An official FY-wise serial receipt (<code className="font-mono text-[#947228]">GST/YYYY-YY/XXXX</code>) is issued only after Razorpay payment verification.
               </p>
               <div className="p-2.5 rounded bg-[#FAF7F2] border border-[#EAE2D5] text-[10.5px] text-[#7A695B] leading-normal">
-                <strong>Notice:</strong> 80G tax deductions are not applicable at this stage. All contributions are recorded as direct religious seva and voluntary ashram offerings.
+                <strong>Contribution Notice:</strong> This is a voluntary charitable contribution, not a commercial purchase. 80G Status: TODO-CONFIRM.
               </div>
             </div>
 
