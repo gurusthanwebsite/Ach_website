@@ -127,12 +127,12 @@ async function run() {
   // 4. Devotee OTP login & register for event
   const devoteePhone = `+919898${String(Date.now()).slice(-6)}`;
   let devoteeCookie = await otpLogin(devoteePhone);
-  const supRegNoPhotoRes = await fetch(`${WEB_URL}/api/supporter/register`, {
+  const supRegBadPhotoRes = await fetch(`${WEB_URL}/api/supporter/register`, {
     method: "POST",
     headers: { Origin: TRUSTED_ORIGIN, Cookie: devoteeCookie, "Content-Type": "application/json" },
-    body: JSON.stringify({ firstName: "Phase7", lastName: "Devotee" }),
+    body: JSON.stringify({ firstName: "Phase7", lastName: "Devotee", photoUrl: "http://insecure.example/photo.jpg" }),
   });
-  check(supRegNoPhotoRes.status === 400, `Devotee registration without photo rejected (${supRegNoPhotoRes.status})`);
+  check(supRegBadPhotoRes.status === 400, `Devotee registration with non-HTTPS photo rejected (${supRegBadPhotoRes.status})`);
 
   const supRegRes = await fetch(`${WEB_URL}/api/supporter/register`, {
     method: "POST",

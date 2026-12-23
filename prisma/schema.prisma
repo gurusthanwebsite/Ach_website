@@ -344,6 +344,7 @@ model Supporter {
   lastName              String?       @map("last_name") @db.VarChar(100)
   displayName           String        @map("display_name") @db.VarChar(200)
   contactPhoneE164      String        @map("contact_phone_e164") @db.VarChar(20)
+  whatsappPhoneE164     String?       @map("whatsapp_phone_e164") @db.VarChar(20)
   isPhoneVerified       Boolean       @default(false) @map("is_phone_verified")
   phoneVerifiedAt       DateTime?     @map("phone_verified_at") @db.Timestamptz
   phoneVerifiedByUserId String?       @map("phone_verified_by_user_id") @db.Uuid

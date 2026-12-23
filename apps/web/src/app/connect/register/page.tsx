@@ -35,6 +35,8 @@ export default function SupporterRegisterPage() {
   const [photoUrl, setPhotoUrl] = useState("");
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
+  const [sameWhatsapp, setSameWhatsapp] = useState(true);
+  const [whatsappPhone, setWhatsappPhone] = useState("");
   const [interestedIn, setInterestedIn] = useState<string[]>(["Support"]);
   const [hasReferral, setHasReferral] = useState<"NO" | "YES">("NO");
   const [referralByName, setReferralByName] = useState("");
@@ -101,8 +103,8 @@ export default function SupporterRegisterPage() {
       return;
     }
 
-    if (!photoUrl) {
-      setError("Please upload your photo to complete registration.");
+    if (!sameWhatsapp && !whatsappPhone.trim()) {
+      setError("Please enter your WhatsApp number or select 'Same as mobile number'.");
       return;
     }
 
@@ -136,7 +138,8 @@ export default function SupporterRegisterPage() {
           country: country.trim() || "India",
           postalCode: postalCode.trim() || undefined,
           preferredLanguage,
-          photoUrl,
+          photoUrl: photoUrl || undefined,
+          whatsappPhoneE164: sameWhatsapp ? verifiedPhone : whatsappPhone.trim(),
           interestedIn,
           willingAnnaprasadam1L,
           referralByName: hasReferral === "YES" ? referralByName.trim() : undefined,
@@ -235,7 +238,7 @@ export default function SupporterRegisterPage() {
               {/* Required Devotee Photo Upload */}
               <div className="sm:col-span-2 p-4 rounded-md border border-spiritual-sand/70 bg-spiritual-ivory/40">
                 <label className="block text-[11px] uppercase tracking-wider font-sans font-medium text-spiritual-stone/90 mb-2">
-                  Devotee Photo <span className="text-red-500">*</span>
+                  Devotee Photo (Optional)
                 </label>
                 <div className="flex flex-col sm:flex-row sm:items-center gap-4">
                   <div className="w-20 h-20 rounded-full border-2 border-spiritual-gold/50 bg-spiritual-mist flex items-center justify-center overflow-hidden shrink-0">
@@ -284,7 +287,7 @@ export default function SupporterRegisterPage() {
                       )}
                     </div>
                     <p className="text-[11px] text-spiritual-stone/75">
-                      Clear face photo required (JPG, PNG, or WebP, max 2 MB). Used for your devotee profile and Event ID Card.
+                      Optional clear face photo (JPG, PNG, or WebP, max 2 MB). Used for your devotee profile and Event ID Card.
                     </p>
                     {photoError && (
                       <p className="text-xs text-red-700 font-medium">{photoError}</p>
@@ -364,6 +367,34 @@ export default function SupporterRegisterPage() {
                   placeholder="devotee@example.com"
                   className="w-full px-3.5 py-2.5 text-sm rounded border border-spiritual-sand focus:border-spiritual-gold focus:outline-none bg-spiritual-ivory/30"
                 />
+              </div>
+
+              <div className="sm:col-span-2 pt-1">
+                <label className="inline-flex items-center gap-2.5 cursor-pointer text-sm text-spiritual-earth">
+                  <input
+                    type="checkbox"
+                    checked={sameWhatsapp}
+                    onChange={(e) => setSameWhatsapp(e.target.checked)}
+                    className="accent-spiritual-gold w-4 h-4 rounded"
+                  />
+                  <span>WhatsApp number is same as mobile number</span>
+                </label>
+
+                {!sameWhatsapp && (
+                  <div className="mt-3 max-w-sm">
+                    <label className="block text-[11px] uppercase tracking-wider font-sans font-medium text-spiritual-stone/90 mb-1.5">
+                      WhatsApp Number <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="tel"
+                      value={whatsappPhone}
+                      onChange={(e) => setWhatsappPhone(e.target.value)}
+                      placeholder="e.g. +91 98765 43210"
+                      required={!sameWhatsapp}
+                      className="w-full px-3.5 py-2.5 text-sm rounded border border-spiritual-sand focus:border-spiritual-gold focus:outline-none bg-spiritual-ivory/30"
+                    />
+                  </div>
+                )}
               </div>
             </div>
           </div>

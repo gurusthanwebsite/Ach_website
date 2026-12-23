@@ -21,6 +21,7 @@ interface RegisterInput {
   postalCode?: string;
   preferredLanguage?: string;
   photoUrl?: string;
+  whatsappPhoneE164?: string;
   interestedIn?: string | string[];
   willingAnnaprasadam1L?: boolean;
   referralByName?: string;
@@ -39,19 +40,17 @@ export async function supporterRoutes(app: FastifyInstance) {
       }
 
       const body = (request.body || {}) as RegisterInput & { referralCode?: string };
-      const { firstName, lastName, displayName, contactEmail, city, stateProvince, country, postalCode, preferredLanguage, photoUrl, interestedIn, willingAnnaprasadam1L, referralByName, referralByPhone, interests, consents, referralCode } = body;
+      const { firstName, lastName, displayName, contactEmail, city, stateProvince, country, postalCode, preferredLanguage, photoUrl, whatsappPhoneE164, interestedIn, willingAnnaprasadam1L, referralByName, referralByPhone, interests, consents, referralCode } = body;
 
       if (!firstName || !firstName.trim()) {
         return reply.code(400).send({ success: false, error: "First name is required" });
       }
 
-      const trimmedPhotoUrl = photoUrl?.trim() || "";
-      if (!trimmedPhotoUrl) {
-        return reply.code(400).send({ success: false, error: "Devotee photo is required" });
-      }
-      if (!/^https:\/\/.+/.test(trimmedPhotoUrl)) {
+      const trimmedPhotoUrl = photoUrl?.trim() || null;
+      if (trimmedPhotoUrl && !/^https:\/\/.+/.test(trimmedPhotoUrl)) {
         return reply.code(400).send({ success: false, error: "Devotee photo must be a valid HTTPS URL" });
       }
+      const resolvedWhatsapp = whatsappPhoneE164?.trim() || session.phoneE164;
 
       const trimmedFirstName = firstName.trim();
       const trimmedLastName = lastName?.trim() || null;
@@ -68,6 +67,7 @@ export async function supporterRoutes(app: FastifyInstance) {
             lastName: trimmedLastName,
             displayName: computedDisplayName,
             contactPhoneE164: session.phoneE164,
+            whatsappPhoneE164: resolvedWhatsapp,
             isPhoneVerified: true,
             phoneVerifiedAt: new Date(),
             phoneVerifiedByUserId: session.userId,
@@ -327,6 +327,7 @@ export async function supporterRoutes(app: FastifyInstance) {
       const postalCode = body.postalCode as string | undefined;
       const preferredLanguage = body.preferredLanguage as string | undefined;
       const photoUrl = body.photoUrl as string | undefined;
+      const whatsappPhoneE164 = body.whatsappPhoneE164 as string | undefined;
       const interests = body.interests as string[] | undefined;
 
       if (photoUrl !== undefined && photoUrl !== null && photoUrl.trim() && !/^https:\/\/.+/.test(photoUrl.trim())) {
@@ -368,6 +369,7 @@ export async function supporterRoutes(app: FastifyInstance) {
             ...(postalCode !== undefined && { postalCode: postalCode?.trim() || null }),
             ...(preferredLanguage && { preferredLanguage: preferredLanguage.trim() }),
             ...(photoUrl !== undefined && photoUrl?.trim() && { photoUrl: photoUrl.trim() }),
+            ...(whatsappPhoneE164 !== undefined && { whatsappPhoneE164: whatsappPhoneE164?.trim() || null }),
           },
           include: {
             interests: { where: { status: "ACTIVE" }, include: { category: true } },
