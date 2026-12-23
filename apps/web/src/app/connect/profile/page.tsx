@@ -28,6 +28,7 @@ interface SupporterData {
   country: string;
   postalCode: string | null;
   preferredLanguage: string;
+  photoUrl: string | null;
   profileStatus: string;
   createdAt: string;
   interests: SupporterInterest[];
@@ -220,9 +221,17 @@ export default function SupporterProfilePage() {
         {/* Top Bar with Logout & Role Portals */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-spiritual-sand/60 pb-5">
           <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-full bg-spiritual-mist border border-spiritual-gold/40 flex items-center justify-center text-spiritual-gold">
-              <UserCheck className="w-6 h-6 text-spiritual-gold" />
-            </div>
+            {supporter.photoUrl ? (
+              <img
+                src={supporter.photoUrl}
+                alt={supporter.displayName}
+                className="w-14 h-14 rounded-full object-cover border-2 border-spiritual-gold/60 shadow-sm shrink-0"
+              />
+            ) : (
+              <div className="w-12 h-12 rounded-full bg-spiritual-mist border border-spiritual-gold/40 flex items-center justify-center text-spiritual-gold">
+                <UserCheck className="w-6 h-6 text-spiritual-gold" />
+              </div>
+            )}
             <div>
               <span className="text-[10px] uppercase font-sans tracking-widest-xl text-spiritual-goldDark block font-semibold">
                 Devotee Profile

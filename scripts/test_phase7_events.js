@@ -127,6 +127,13 @@ async function run() {
   // 4. Devotee OTP login & register for event
   const devoteePhone = `+919898${String(Date.now()).slice(-6)}`;
   let devoteeCookie = await otpLogin(devoteePhone);
+  const supRegNoPhotoRes = await fetch(`${WEB_URL}/api/supporter/register`, {
+    method: "POST",
+    headers: { Origin: TRUSTED_ORIGIN, Cookie: devoteeCookie, "Content-Type": "application/json" },
+    body: JSON.stringify({ firstName: "Phase7", lastName: "Devotee" }),
+  });
+  check(supRegNoPhotoRes.status === 400, `Devotee registration without photo rejected (${supRegNoPhotoRes.status})`);
+
   const supRegRes = await fetch(`${WEB_URL}/api/supporter/register`, {
     method: "POST",
     headers: { Origin: TRUSTED_ORIGIN, Cookie: devoteeCookie, "Content-Type": "application/json" },
@@ -135,6 +142,7 @@ async function run() {
       lastName: "Devotee",
       city: "Tiruvannamalai",
       stateProvince: "Tamil Nadu",
+      photoUrl: "https://res.cloudinary.com/demo/image/upload/sample.jpg",
       consentAccepted: true,
       interestIds: [],
     }),

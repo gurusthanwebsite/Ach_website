@@ -20,7 +20,8 @@ interface RegisterInput {
   country?: string;
   postalCode?: string;
   preferredLanguage?: string;
-  interestedIn?: string;
+  photoUrl?: string;
+  interestedIn?: string | string[];
   willingAnnaprasadam1L?: boolean;
   referralByName?: string;
   referralByPhone?: string;
@@ -38,10 +39,18 @@ export async function supporterRoutes(app: FastifyInstance) {
       }
 
       const body = (request.body || {}) as RegisterInput & { referralCode?: string };
-      const { firstName, lastName, displayName, contactEmail, city, stateProvince, country, postalCode, preferredLanguage, interestedIn, willingAnnaprasadam1L, referralByName, referralByPhone, interests, consents, referralCode } = body;
+      const { firstName, lastName, displayName, contactEmail, city, stateProvince, country, postalCode, preferredLanguage, photoUrl, interestedIn, willingAnnaprasadam1L, referralByName, referralByPhone, interests, consents, referralCode } = body;
 
       if (!firstName || !firstName.trim()) {
         return reply.code(400).send({ success: false, error: "First name is required" });
+      }
+
+      const trimmedPhotoUrl = photoUrl?.trim() || "";
+      if (!trimmedPhotoUrl) {
+        return reply.code(400).send({ success: false, error: "Devotee photo is required" });
+      }
+      if (!/^https:\/\/.+/.test(trimmedPhotoUrl)) {
+        return reply.code(400).send({ success: false, error: "Devotee photo must be a valid HTTPS URL" });
       }
 
       const trimmedFirstName = firstName.trim();
@@ -68,6 +77,7 @@ export async function supporterRoutes(app: FastifyInstance) {
             country: country?.trim() || "India",
             postalCode: postalCode?.trim() || null,
             preferredLanguage: preferredLanguage?.trim() || "en",
+            photoUrl: trimmedPhotoUrl,
             profileStatus: "ACTIVE",
             sourceChannel: "SELF_WEB",
           },
@@ -106,9 +116,14 @@ export async function supporterRoutes(app: FastifyInstance) {
           { purpose: "SEVA_COMMUNICATIONS", isGranted: true },
         ];
         const mergedConsents = consents && consents.length > 0 ? [...consents] : [...defaultPurposes];
-        if (interestedIn && interestedIn.trim()) {
+        const interestedInList = Array.isArray(interestedIn)
+          ? interestedIn.map((v) => (typeof v === "string" ? v.trim() : "")).filter(Boolean)
+          : typeof interestedIn === "string" && interestedIn.trim()
+            ? [interestedIn.trim()]
+            : [];
+        for (const item of Array.from(new Set(interestedInList))) {
           mergedConsents.push({
-            purpose: `INTERESTED_IN:${interestedIn.trim()}`.slice(0, 60),
+            purpose: `INTERESTED_IN:${item}`.slice(0, 60),
             isGranted: true,
           });
         }
@@ -311,7 +326,12 @@ export async function supporterRoutes(app: FastifyInstance) {
       const country = body.country as string | undefined;
       const postalCode = body.postalCode as string | undefined;
       const preferredLanguage = body.preferredLanguage as string | undefined;
+      const photoUrl = body.photoUrl as string | undefined;
       const interests = body.interests as string[] | undefined;
+
+      if (photoUrl !== undefined && photoUrl !== null && photoUrl.trim() && !/^https:\/\/.+/.test(photoUrl.trim())) {
+        return reply.code(400).send({ success: false, error: "Devotee photo must be a valid HTTPS URL" });
+      }
 
       const access = await prisma.accountSupporterAccess.findFirst({
         where: {
@@ -347,6 +367,7 @@ export async function supporterRoutes(app: FastifyInstance) {
             ...(country !== undefined && { country: country?.trim() || "India" }),
             ...(postalCode !== undefined && { postalCode: postalCode?.trim() || null }),
             ...(preferredLanguage && { preferredLanguage: preferredLanguage.trim() }),
+            ...(photoUrl !== undefined && photoUrl?.trim() && { photoUrl: photoUrl.trim() }),
           },
           include: {
             interests: { where: { status: "ACTIVE" }, include: { category: true } },

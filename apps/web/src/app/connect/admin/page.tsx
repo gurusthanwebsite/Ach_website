@@ -116,8 +116,11 @@ interface SupporterItem {
 }
 
 function extractInterestedIn(consents?: SupporterConsentItem[]): string | null {
-  const match = consents?.find((c) => c.purpose?.startsWith("INTERESTED_IN:"));
-  return match ? match.purpose.replace("INTERESTED_IN:", "").trim() : null;
+  const matches = (consents || [])
+    .filter((c) => c.purpose?.startsWith("INTERESTED_IN:"))
+    .map((c) => c.purpose.replace("INTERESTED_IN:", "").trim())
+    .filter(Boolean);
+  return matches.length > 0 ? Array.from(new Set(matches)).join(", ") : null;
 }
 
 function extractReferralDetails(consents?: SupporterConsentItem[]): { name: string | null; phone: string | null } {

@@ -143,6 +143,7 @@ async function run() {
         stateProvince: "Tamil Nadu",
         country: "India",
         preferredLanguage: "en",
+        photoUrl: "https://res.cloudinary.com/demo/image/upload/sample.jpg",
         interests: interestsList.slice(0, 2).map((i) => i.id),
         consents: {
           termsAccepted: true,
