@@ -10,6 +10,7 @@ const INTERESTED_IN_OPTIONS = [
   "Support",
   "Volunteer",
   "Guruprasadham",
+  "Mouna Dhyana Organizer",
   "Updates on Gurusthan",
 ] as const;
 
