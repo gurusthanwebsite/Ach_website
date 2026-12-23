@@ -5422,7 +5422,7 @@ export default function StandaloneAdminDashboard() {
 
             {/* Statutory Disclaimer */}
             <div className="p-3 rounded bg-amber-50/60 border border-amber-200/80 text-[10.5px] text-[#735D4F] space-y-1">
-              <strong>Statutory Disclosure:</strong> This document represents an authentic acknowledgement of voluntary religious and spiritual seva offerings dedicated to ARC Gurusthan Arunachalam. It is not a commercial purchase. Section 80G Status: TODO-CONFIRM.
+              <strong>Statutory Disclosure:</strong> This document represents an authentic acknowledgement of voluntary religious and spiritual seva offerings dedicated to ARC Gurusthan Arunachalam (Vasudhaika Foundation, Reg: 16/IV/2023, PAN: AADTV9497P). It is not a commercial purchase. Section 80G Reg. No.: AADTV9497P25HY02 (Active till AY 2028-29).
             </div>
 
             <div className="pt-2 flex items-center justify-between">

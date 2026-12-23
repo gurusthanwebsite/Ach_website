@@ -28,9 +28,9 @@ function escapePdfText(input: string): string {
 export function buildReceiptPdfBuffer(data: ReceiptPdfData): Buffer {
   const lines: Array<{ text: string; size: number; bold?: boolean; y: number }> = [
     { text: "GURUSTHAN ARUNACHALAM", size: 18, bold: true, y: 760 },
-    { text: "A Vasudhaika Foundation Initiative (TODO-CONFIRM)", size: 10, y: 742 },
-    { text: "Girivalam Road, Tiruvannamalai - 606601, Tamil Nadu, India", size: 9, y: 726 },
-    { text: "Registration: TODO-CONFIRM  |  PAN: TODO-CONFIRM  |  Email: gurusthan.meditation@gmail.com", size: 8, y: 712 },
+    { text: "A Vasudhaika Foundation Initiative", size: 10, y: 742 },
+    { text: "88/2RT, Ameerpet, Sanjeev Reddy Nagar, Hyderabad - 500038", size: 9, y: 726 },
+    { text: "Registration: 16/IV/2023  |  PAN: AADTV9497P  |  Email: gurusthan.meditation@gmail.com", size: 8, y: 712 },
     { text: "--------------------------------------------------------------------------------", size: 10, y: 696 },
     { text: "OFFICIAL SEVA CONTRIBUTION RECEIPT", size: 14, bold: true, y: 672 },
     { text: `Receipt Number : ${data.receiptNumber}`, size: 10, bold: true, y: 644 },
@@ -54,9 +54,7 @@ export function buildReceiptPdfBuffer(data: ReceiptPdfData): Buffer {
     { text: "This receipt acknowledges a voluntary spiritual and charitable contribution.", size: 9, y: 298 },
     { text: "It is not a commercial purchase of goods or services.", size: 9, y: 284 },
     {
-      text: data.is80gCompliant
-        ? "Eligible for Section 80G deduction as per trust registration."
-        : "80G Status: TODO-CONFIRM (Section 80G tax exemption is not claimed unless confirmed).",
+      text: "80G Reg. No.: AADTV9497P25HY02 (Active till AY 2028-29). Eligible for Section 80G deduction.",
       size: 9,
       y: 268,
     },

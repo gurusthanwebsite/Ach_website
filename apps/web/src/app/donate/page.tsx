@@ -378,7 +378,7 @@ function DonateContent() {
               If you have registered for Gurusthan Connect with your mobile number, this offering will automatically reflect in your devotee dashboard under verified contributions.
             </p>
             <p className="text-[11px] text-[#8A7969] italic">
-              Statutory Notice: This is a voluntary spiritual and charitable contribution, not a commercial product purchase. 80G tax exemption status: TODO-CONFIRM.
+              Statutory Notice: This is a voluntary spiritual and charitable contribution, not a commercial product purchase. Section 80G Reg. No.: AADTV9497P25HY02 (Active till AY 2028-29).
             </p>
           </div>
 
@@ -751,7 +751,7 @@ function DonateContent() {
                 An official FY-wise serial receipt (<code className="font-mono text-[#947228]">GST/YYYY-YY/XXXX</code>) is issued only after Razorpay payment verification.
               </p>
               <div className="p-2.5 rounded bg-[#FAF7F2] border border-[#EAE2D5] text-[10.5px] text-[#7A695B] leading-normal">
-                <strong>Contribution Notice:</strong> This is a voluntary charitable contribution, not a commercial purchase. 80G Status: TODO-CONFIRM.
+                <strong>Contribution Notice:</strong> This is a voluntary charitable contribution, not a commercial purchase. 80G Reg. No.: AADTV9497P25HY02 (Active till AY 2028-29).
               </div>
             </div>
 

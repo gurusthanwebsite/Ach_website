@@ -10,13 +10,13 @@ export const siteConfig = {
   supportingTagline: "A Sacred Space for Meditation, Wisdom & Selfless Service",
   openedDate: "January 2025",
   
-  // Official Contact Information & Legal Entity Placeholders (TODO-CONFIRM before Razorpay submission)
+  // Official Contact Information & Legal Entity Details
   legal: {
-    legalName: "Vasudhaika Foundation (TODO-CONFIRM)",
-    registrationNumber: "TODO-CONFIRM",
-    pan: "TODO-CONFIRM",
-    eightyGStatus: "TODO-CONFIRM (80G tax exemption not claimed unless confirmed)",
-    officialAddress: "Vanadurga Temple, Near Swarnabhoomi, Opp. Ramana Maharshi Ashram, Girivalam Road, Tiruvannamalai – 606601, Tamil Nadu, India (TODO-CONFIRM)",
+    legalName: "Vasudhaika Foundation",
+    registrationNumber: "16/IV/2023",
+    pan: "AADTV9497P",
+    eightyGStatus: "Active till AY 2028-29 (80G Reg. No.: AADTV9497P25HY02)",
+    officialAddress: "88/2RT, Ameerpet, Sanjeev Reddy Nagar, Hyderabad – 500038, Telangana, India",
     officialPhone: "TODO-CONFIRM",
     officialEmail: "gurusthan.meditation@gmail.com",
     grievanceEmail: "gurusthan.meditation@gmail.com",
