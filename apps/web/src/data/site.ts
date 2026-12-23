@@ -17,11 +17,11 @@ export const siteConfig = {
     pan: "AADTV9497P",
     eightyGStatus: "Active till AY 2028-29 (80G Reg. No.: AADTV9497P25HY02)",
     officialAddress: "88/2RT, Ameerpet, Sanjeev Reddy Nagar, Hyderabad – 500038, Telangana, India",
-    officialPhone: "TODO-CONFIRM",
+    officialPhone: "+91 91330 15015",
     officialEmail: "gurusthan.meditation@gmail.com",
     grievanceEmail: "gurusthan.meditation@gmail.com",
-    workingHours: "5:30 AM – 8:30 PM IST Daily (TODO-CONFIRM)",
-    bankDetails: "TODO-CONFIRM",
+    workingHours: "6:00 AM – 9:00 PM IST Daily",
+    bankDetails: "Provided directly to Razorpay KYC",
   },
   contact: {
     address: {
@@ -34,7 +34,7 @@ export const siteConfig = {
       full: "Vanadurga Temple, Near Swarnabhoomi, Opp. Ramana Maharshi Ashram, Girivalam Road, Tiruvannamalai – 606601, Tamil Nadu, India."
     },
     phones: [
-      { display: "Phone: TODO-CONFIRM", value: "" }
+      { display: "+91 91330 15015", value: "+919133015015" }
     ],
     email: "gurusthan.meditation@gmail.com",
     // Placeholder social media (do not invent unverified URLs)
