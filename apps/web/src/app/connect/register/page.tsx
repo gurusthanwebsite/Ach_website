@@ -1,10 +1,10 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { HeartHandshake, Check, RefreshCw, AlertCircle, ShieldCheck, MapPin, Camera, Upload } from "lucide-react";
-import { uploadDevoteePhoto } from "@/lib/cloudinary";
+import { HeartHandshake, Check, RefreshCw, AlertCircle, ShieldCheck, MapPin, Camera, Upload, Mic, Square, Trash2 } from "lucide-react";
+import { uploadDevoteePhoto, uploadDevoteeAudio } from "@/lib/cloudinary";
 
 const INTERESTED_IN_OPTIONS = [
   "Lead",
@@ -35,6 +35,15 @@ export default function SupporterRegisterPage() {
   const [photoUrl, setPhotoUrl] = useState("");
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
+  const [audioUrl, setAudioUrl] = useState("");
+  const [localAudioPreviewUrl, setLocalAudioPreviewUrl] = useState("");
+  const [uploadingAudio, setUploadingAudio] = useState(false);
+  const [audioError, setAudioError] = useState<string | null>(null);
+  const [recordingAudio, setRecordingAudio] = useState(false);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
   const [sameWhatsapp, setSameWhatsapp] = useState(true);
   const [whatsappPhone, setWhatsappPhone] = useState("");
   const [interestedIn, setInterestedIn] = useState<string[]>(["Support"]);
@@ -88,6 +97,79 @@ export default function SupporterRegisterPage() {
     init();
   }, [router]);
 
+  useEffect(() => {
+    return () => {
+      if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+        mediaRecorderRef.current.stop();
+      }
+    };
+  }, []);
+
+  const stopAudioRecording = () => {
+    if (recordingTimerRef.current) {
+      clearInterval(recordingTimerRef.current);
+      recordingTimerRef.current = null;
+    }
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+      mediaRecorderRef.current.stop();
+    }
+    setRecordingAudio(false);
+  };
+
+  const startAudioRecording = async () => {
+    setAudioError(null);
+    setError(null);
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      setAudioError("Microphone recording is not supported on this browser. You can upload an audio file instead.");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      audioChunksRef.current = [];
+      mediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) audioChunksRef.current.push(ev.data);
+      };
+
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const mimeType = recorder.mimeType || "audio/webm";
+        const blob = new Blob(audioChunksRef.current, { type: mimeType });
+        if (blob.size === 0) return;
+
+        const previewUrl = URL.createObjectURL(blob);
+        setLocalAudioPreviewUrl(previewUrl);
+        setUploadingAudio(true);
+        try {
+          const uploadedUrl = await uploadDevoteeAudio(blob, "voice-intro.webm");
+          setAudioUrl(uploadedUrl);
+        } catch (err) {
+          setAudioError(err instanceof Error ? err.message : "Failed to upload audio.");
+        } finally {
+          setUploadingAudio(false);
+        }
+      };
+
+      recorder.start();
+      setRecordingAudio(true);
+      setRecordingSeconds(0);
+      recordingTimerRef.current = setInterval(() => {
+        setRecordingSeconds((prev) => {
+          if (prev >= 59) {
+            stopAudioRecording();
+            return 60;
+          }
+          return prev + 1;
+        });
+      }, 1000);
+    } catch {
+      setAudioError("Microphone permission was denied. Please allow mic access or upload an audio file.");
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -139,6 +221,7 @@ export default function SupporterRegisterPage() {
           postalCode: postalCode.trim() || undefined,
           preferredLanguage,
           photoUrl: photoUrl || undefined,
+          audioUrl: audioUrl || undefined,
           whatsappPhoneE164: sameWhatsapp ? verifiedPhone : whatsappPhone.trim(),
           interestedIn,
           willingAnnaprasadam1L,
@@ -293,6 +376,99 @@ export default function SupporterRegisterPage() {
                       <p className="text-xs text-red-700 font-medium">{photoError}</p>
                     )}
                   </div>
+                </div>
+              </div>
+
+              {/* Optional Devotee Audio Introduction */}
+              <div className="sm:col-span-2 p-4 rounded-md border border-spiritual-sand/70 bg-spiritual-ivory/40">
+                <label className="block text-[11px] uppercase tracking-wider font-sans font-medium text-spiritual-stone/90 mb-2">
+                  Voice Introduction (Optional)
+                </label>
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    {!recordingAudio ? (
+                      <button
+                        type="button"
+                        disabled={uploadingAudio || submitting}
+                        onClick={startAudioRecording}
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded border border-spiritual-gold/60 bg-white hover:bg-spiritual-mist text-xs font-sans font-semibold uppercase tracking-wider text-spiritual-earth transition-colors disabled:opacity-50"
+                      >
+                        <Mic className="w-3.5 h-3.5 text-spiritual-goldDark" />
+                        <span>Record Voice</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={stopAudioRecording}
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded border border-red-400 bg-red-50 hover:bg-red-100 text-xs font-sans font-semibold uppercase tracking-wider text-red-800 transition-colors"
+                      >
+                        <Square className="w-3.5 h-3.5 fill-red-600 text-red-600" />
+                        <span>Stop Recording ({recordingSeconds}s / 60s)</span>
+                      </button>
+                    )}
+
+                    <label className="inline-flex items-center gap-2 px-4 py-2 rounded border border-spiritual-sand bg-white hover:bg-spiritual-mist text-xs font-sans font-semibold uppercase tracking-wider text-spiritual-stone cursor-pointer transition-colors">
+                      {uploadingAudio ? (
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin text-spiritual-goldDark" />
+                      ) : (
+                        <Upload className="w-3.5 h-3.5 text-spiritual-goldDark" />
+                      )}
+                      <span>{uploadingAudio ? "Uploading..." : "Upload Audio File"}</span>
+                      <input
+                        type="file"
+                        accept="audio/*"
+                        disabled={uploadingAudio || recordingAudio || submitting}
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          if (!file) return;
+                          setAudioError(null);
+                          setError(null);
+                          setLocalAudioPreviewUrl(URL.createObjectURL(file));
+                          setUploadingAudio(true);
+                          try {
+                            const uploadedUrl = await uploadDevoteeAudio(file, file.name);
+                            setAudioUrl(uploadedUrl);
+                          } catch (err) {
+                            setAudioError(err instanceof Error ? err.message : "Failed to upload audio.");
+                          } finally {
+                            setUploadingAudio(false);
+                            e.target.value = "";
+                          }
+                        }}
+                      />
+                    </label>
+
+                    {audioUrl && (
+                      <span className="inline-flex items-center text-[11px] font-sans text-green-700 bg-green-100/80 px-2.5 py-1 rounded font-medium">
+                        <Check className="w-3 h-3 mr-1" /> Uploaded
+                      </span>
+                    )}
+
+                    {(audioUrl || localAudioPreviewUrl) && !recordingAudio && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAudioUrl("");
+                          setLocalAudioPreviewUrl("");
+                          setAudioError(null);
+                        }}
+                        className="inline-flex items-center gap-1 text-xs text-red-700 hover:underline ml-auto"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Clear
+                      </button>
+                    )}
+                  </div>
+
+                  {(audioUrl || localAudioPreviewUrl) && (
+                    <audio controls src={audioUrl || localAudioPreviewUrl} className="w-full h-9 mt-1" />
+                  )}
+
+                  <p className="text-[11px] text-spiritual-stone/75">
+                    Share a short voice note (up to 60 seconds / 5 MB) introducing yourself and how you wish to connect or serve.
+                  </p>
+                  {audioError && <p className="text-xs text-red-700 font-medium">{audioError}</p>}
                 </div>
               </div>
 

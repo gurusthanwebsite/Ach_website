@@ -102,12 +102,15 @@ interface SupporterItem {
   firstName?: string;
   lastName?: string | null;
   contactPhoneE164: string;
+  whatsappPhoneE164?: string | null;
   contactEmail: string | null;
   city: string | null;
   stateProvince: string | null;
   country: string;
   postalCode: string | null;
   preferredLanguage: string;
+  photoUrl?: string | null;
+  audioUrl?: string | null;
   profileStatus: string;
   createdAt: string;
   interests: SupporterInterestItem[];
@@ -4774,6 +4777,10 @@ export default function StandaloneAdminDashboard() {
                     <span className="font-mono font-semibold text-[#231812]">{inspectingDevotee.contactPhoneE164}</span>
                   </div>
                   <div>
+                    <span className="text-[9px] text-[#735D4F] block uppercase font-mono">WhatsApp Number</span>
+                    <span className="font-mono text-[#5A4B41]">{inspectingDevotee.whatsappPhoneE164 || inspectingDevotee.contactPhoneE164}</span>
+                  </div>
+                  <div>
                     <span className="text-[9px] text-[#735D4F] block uppercase font-mono">Email Address</span>
                     <span className="font-mono text-[#5A4B41]">{inspectingDevotee.contactEmail || "Not provided"}</span>
                   </div>
@@ -4808,6 +4815,12 @@ export default function StandaloneAdminDashboard() {
                       {new Date(inspectingDevotee.createdAt).toLocaleString()}
                     </span>
                   </div>
+                  {inspectingDevotee.audioUrl && (
+                    <div className="sm:col-span-2 pt-1">
+                      <span className="text-[9px] text-[#735D4F] block uppercase font-mono mb-1">Voice Introduction</span>
+                      <audio controls src={inspectingDevotee.audioUrl} className="w-full h-9" />
+                    </div>
+                  )}
                   <div>
                     <span className="text-[9px] text-[#735D4F] block uppercase font-mono">Referred By</span>
                     <span className="font-medium text-[#231812]">

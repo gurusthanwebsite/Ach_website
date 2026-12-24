@@ -22,6 +22,7 @@ interface SupporterData {
   lastName: string | null;
   displayName: string;
   contactPhoneE164: string;
+  whatsappPhoneE164?: string | null;
   contactEmail: string | null;
   city: string | null;
   stateProvince: string | null;
@@ -29,6 +30,7 @@ interface SupporterData {
   postalCode: string | null;
   preferredLanguage: string;
   photoUrl: string | null;
+  audioUrl?: string | null;
   profileStatus: string;
   createdAt: string;
   interests: SupporterInterest[];
@@ -283,6 +285,15 @@ export default function SupporterProfilePage() {
           <div className="p-4 bg-green-50 border border-green-200 rounded text-green-800 text-xs flex items-center gap-2.5">
             <Check className="w-4 h-4 text-green-600 shrink-0" />
             <span>{successMsg}</span>
+          </div>
+        )}
+
+        {supporter.audioUrl && (
+          <div className="p-4 rounded-md bg-white border border-spiritual-gold/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <span className="text-xs font-sans uppercase tracking-wider font-semibold text-spiritual-earth shrink-0">
+              Voice Introduction
+            </span>
+            <audio controls src={supporter.audioUrl} className="w-full sm:max-w-md h-9" />
           </div>
         )}
 

@@ -357,6 +357,7 @@ model Supporter {
   postalCode            String?       @map("postal_code") @db.VarChar(20)
   preferredLanguage     String        @default("en") @map("preferred_language") @db.VarChar(20)
   photoUrl              String?       @map("photo_url") @db.Text
+  audioUrl              String?       @map("audio_url") @db.Text
   profileStatus         ProfileStatus @default(ACTIVE) @map("profile_status")
   mergedIntoId          String?       @map("merged_into_id") @db.Uuid
   sourceChannel         String        @default("SELF_WEB") @map("source_channel") @db.VarChar(50)

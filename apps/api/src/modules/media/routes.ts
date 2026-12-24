@@ -2,7 +2,7 @@ import crypto from "crypto";
 import type { FastifyInstance } from "fastify";
 import { getCurrentSession } from "../../lib/session";
 
-const ALLOWED_FOLDERS = new Set(["gurusthan/supporters"]);
+const ALLOWED_FOLDERS = new Set(["gurusthan/supporters", "gurusthan/supporter-audio"]);
 
 /**
  * Generates a short-lived Cloudinary signed-upload signature for authenticated users.
@@ -31,7 +31,7 @@ export async function mediaRoutes(app: FastifyInstance) {
       if (!cloudName || !apiKey || !apiSecret) {
         return reply.code(503).send({
           success: false,
-          error: "Photo upload service is not configured yet. Please contact the administrator.",
+          error: "Media upload service is not configured yet. Please contact the administrator.",
         });
       }
 
@@ -42,11 +42,15 @@ export async function mediaRoutes(app: FastifyInstance) {
       }
 
       const timestamp = Math.floor(Date.now() / 1000);
-      const transformation = "c_fill,g_face,h_400,w_400,q_auto,f_auto";
+      const isAudio = folder === "gurusthan/supporter-audio";
+      const resourceType = isAudio ? "video" : "image";
+      const transformation = isAudio ? undefined : "c_fill,g_face,h_400,w_400,q_auto,f_auto";
 
       // Cloudinary signature: parameters sorted alphabetically, joined with &, followed by api_secret
-      const stringToSign = `folder=${folder}&timestamp=${timestamp}&transformation=${transformation}${apiSecret}`;
-      const signature = crypto.createHash("sha1").update(stringToSign).digest("hex");
+      const paramsToSign = transformation
+        ? `folder=${folder}&timestamp=${timestamp}&transformation=${transformation}`
+        : `folder=${folder}&timestamp=${timestamp}`;
+      const signature = crypto.createHash("sha1").update(`${paramsToSign}${apiSecret}`).digest("hex");
 
       return reply.send({
         success: true,
@@ -55,7 +59,8 @@ export async function mediaRoutes(app: FastifyInstance) {
         timestamp,
         signature,
         folder,
-        transformation,
+        resourceType,
+        ...(transformation ? { transformation } : {}),
       });
     }
   );

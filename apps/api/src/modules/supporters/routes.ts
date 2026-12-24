@@ -21,6 +21,7 @@ interface RegisterInput {
   postalCode?: string;
   preferredLanguage?: string;
   photoUrl?: string;
+  audioUrl?: string;
   whatsappPhoneE164?: string;
   interestedIn?: string | string[];
   willingAnnaprasadam1L?: boolean;
@@ -40,7 +41,7 @@ export async function supporterRoutes(app: FastifyInstance) {
       }
 
       const body = (request.body || {}) as RegisterInput & { referralCode?: string };
-      const { firstName, lastName, displayName, contactEmail, city, stateProvince, country, postalCode, preferredLanguage, photoUrl, whatsappPhoneE164, interestedIn, willingAnnaprasadam1L, referralByName, referralByPhone, interests, consents, referralCode } = body;
+      const { firstName, lastName, displayName, contactEmail, city, stateProvince, country, postalCode, preferredLanguage, photoUrl, audioUrl, whatsappPhoneE164, interestedIn, willingAnnaprasadam1L, referralByName, referralByPhone, interests, consents, referralCode } = body;
 
       if (!firstName || !firstName.trim()) {
         return reply.code(400).send({ success: false, error: "First name is required" });
@@ -49,6 +50,10 @@ export async function supporterRoutes(app: FastifyInstance) {
       const trimmedPhotoUrl = photoUrl?.trim() || null;
       if (trimmedPhotoUrl && !/^https:\/\/.+/.test(trimmedPhotoUrl)) {
         return reply.code(400).send({ success: false, error: "Devotee photo must be a valid HTTPS URL" });
+      }
+      const trimmedAudioUrl = audioUrl?.trim() || null;
+      if (trimmedAudioUrl && !/^https:\/\/.+/.test(trimmedAudioUrl)) {
+        return reply.code(400).send({ success: false, error: "Devotee audio must be a valid HTTPS URL" });
       }
       const resolvedWhatsapp = whatsappPhoneE164?.trim() || session.phoneE164;
 
@@ -78,6 +83,7 @@ export async function supporterRoutes(app: FastifyInstance) {
             postalCode: postalCode?.trim() || null,
             preferredLanguage: preferredLanguage?.trim() || "en",
             photoUrl: trimmedPhotoUrl,
+            audioUrl: trimmedAudioUrl,
             profileStatus: "ACTIVE",
             sourceChannel: "SELF_WEB",
           },
@@ -327,11 +333,15 @@ export async function supporterRoutes(app: FastifyInstance) {
       const postalCode = body.postalCode as string | undefined;
       const preferredLanguage = body.preferredLanguage as string | undefined;
       const photoUrl = body.photoUrl as string | undefined;
+      const audioUrl = body.audioUrl as string | undefined;
       const whatsappPhoneE164 = body.whatsappPhoneE164 as string | undefined;
       const interests = body.interests as string[] | undefined;
 
       if (photoUrl !== undefined && photoUrl !== null && photoUrl.trim() && !/^https:\/\/.+/.test(photoUrl.trim())) {
         return reply.code(400).send({ success: false, error: "Devotee photo must be a valid HTTPS URL" });
+      }
+      if (audioUrl !== undefined && audioUrl !== null && audioUrl.trim() && !/^https:\/\/.+/.test(audioUrl.trim())) {
+        return reply.code(400).send({ success: false, error: "Devotee audio must be a valid HTTPS URL" });
       }
 
       const access = await prisma.accountSupporterAccess.findFirst({
@@ -369,6 +379,7 @@ export async function supporterRoutes(app: FastifyInstance) {
             ...(postalCode !== undefined && { postalCode: postalCode?.trim() || null }),
             ...(preferredLanguage && { preferredLanguage: preferredLanguage.trim() }),
             ...(photoUrl !== undefined && photoUrl?.trim() && { photoUrl: photoUrl.trim() }),
+            ...(audioUrl !== undefined && audioUrl?.trim() && { audioUrl: audioUrl.trim() }),
             ...(whatsappPhoneE164 !== undefined && { whatsappPhoneE164: whatsappPhoneE164?.trim() || null }),
           },
           include: {
